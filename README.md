@@ -294,3 +294,17 @@ Third-party code and assets retain their original licenses. See
 
 NXCloud is an independent homebrew project, not affiliated with Nintendo
 or Google.
+
+## A note from Payaya
+
+I won't be going on a promotional tour of Reddit, GBATemp, or any other
+platform for this project. NXCloud was built entirely through vibe coding.
+My contributions? Setting the direction, testing builds on actual hardware,
+and serving as Chief Electricity & Token Bill Officer.
+
+If you've somehow stumbled upon this repository in the wild, congratulations!
+Feel free to clone the source, improve it, take it in a completely different
+direction, or turn it into an entirely new app. That's what the MIT license
+is for. Have fun, and may your saves be safe.
+
+**Payaya**
