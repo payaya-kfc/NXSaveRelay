@@ -7,7 +7,7 @@ for t in stream resumable scratch e2e fixed_path versions slot manager metadata 
     "${CXX:-c++}" -std=c++17 -O2 -I src "tests/$t.cpp" build/host/cJSON.o -lmbedcrypto -o "build/host/$t"
     "build/host/$t"
 done
-for t in utf8 auto_policy diagnostics list_navigation; do
+for t in utf8 auto_policy diagnostics list_navigation environment_policy; do
     "${CXX:-c++}" -std=c++17 -O2 -I src "tests/$t.cpp" -o "build/host/$t"
     "build/host/$t"
 done

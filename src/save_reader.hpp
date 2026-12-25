@@ -1,17 +1,13 @@
 #pragma once
 #include <switch.h>
+#include "environment.hpp"
 #include "utf8.hpp"
 #include "game_cloud.hpp"
 namespace nx {
 struct SaveRow { FsSaveDataInfo info; GameKey key; string label,profileName; };
-inline bool verifiedEmummc(){
-    u64 type=0;if(R_FAILED(splInitialize()))return false;
-    Result rc=splGetConfig(static_cast<SplConfigItem>(65007),&type);splExit();
-    return R_SUCCEEDED(rc)&&(type==1||type==2);
-}
 inline string safeLabel(const char*s,size_t n){return nxtext::label(s,n);}
 inline bool saveCatalog(std::vector<SaveRow>&out){
-    out.clear();if(!verifiedEmummc())return false;
+    out.clear();if(!supportedEnvironment())return false;
     FsSaveDataInfoReader reader{};
     Result rc=fsOpenSaveDataInfoReader(&reader,FsSaveDataSpaceId_User);
     if(R_FAILED(rc)){logstep("save catalog reader rc="+std::to_string(rc));return false;}
@@ -49,7 +45,7 @@ inline bool saveCatalog(std::vector<SaveRow>&out){
     fsSaveDataInfoReaderClose(&reader);
     if(!ok){out.clear();logstep("save catalog failed rc="+std::to_string(rc));return false;}
     std::sort(out.begin(),out.end(),[](const SaveRow&a,const SaveRow&b){return a.label<b.label||(a.label==b.label&&a.key.profile<b.key.profile);});
-    logstep("PASS emuMMC account-save catalog count="+std::to_string(out.size()));return true;
+    logstep(string("PASS ")+nandName(activeNand)+" account-save catalog count="+std::to_string(out.size()));return true;
 }
 inline bool readSaveDirectory(FsFileSystem&fs,const string&relative,GameEntries&entries,size_t&total,unsigned depth){
     if(depth>16)return false;
@@ -84,7 +80,7 @@ inline bool readSaveDirectory(FsFileSystem&fs,const string&relative,GameEntries&
     fsDirClose(&dir);return ok;
 }
 inline bool readSelectedSave(const SaveRow&row,uint64_t marker,string&archive){
-    archive.clear();if(!verifiedEmummc())return false;
+    archive.clear();if(!supportedEnvironment())return false;
     FsSaveDataAttribute attr{};attr.application_id=row.info.application_id;attr.uid=row.info.uid;attr.save_data_type=FsSaveDataType_Account;
     attr.save_data_rank=FsSaveDataRank_Primary;attr.save_data_index=0;
     FsFileSystem fs{};Result rc=fsOpenReadOnlySaveDataFileSystem(&fs,FsSaveDataSpaceId_User,&attr);

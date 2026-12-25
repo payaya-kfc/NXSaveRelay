@@ -2,18 +2,24 @@
 
 **Cloud save backup and restore for Nintendo Switch homebrew.**
 
-NXCloud 0.18.0 is a standalone save manager for Atmosphère **emuMMC only**,
+NXCloud 0.19.0 is a standalone save manager for Atmosphère **sysMMC and emuMMC**,
 with a Borealis/Deko3D interface and a lightweight background sysmodule.
 It stores portable save archives in your own Google Drive. No hosted
 NXCloud server, Nintendo Switch Online subscription or OpenPak account
 is required. It does not patch the native Horizon Cloud Save interface.
 
-> **Beta software — firmware 23.0 or newer and Atmosphère 1.12.3 required.**
-> NXCloud 0.18.0 currently accepts **Horizon OS 23.0.1 only**, as both the
-> Manager and worker enforce an exact firmware check. Other 23.x or
-> newer versions must be validated before the guard is extended.
-> emuMMC only; do not use on sysMMC. Back up important saves independently
-> before testing. Compatibility with all games is not guaranteed.
+> **Minimum requirements:** Horizon OS **23.0.0 or newer** and compatible
+> Atmosphère **1.12.3 or newer**. Both Atmosphère sysMMC and emuMMC are
+> accepted; stock firmware is not supported. This is beta software.
+> Version 0.18.0 was tested on HOS 23.0.1 / Atmosphère 1.12.3 in emuMMC;
+> 0.19.0 broadens the version and NAND checks. Other combinations and
+> sysMMC have not yet been tested on physical hardware. Back up important
+> saves independently. Running CFW on sysMMC may carry console/account
+> risks; NXCloud does not prevent Nintendo enforcement.
+
+![NXCloud Manager split-view screenshot](docs/screenshot.png)
+
+*The NXCloud save library and selected save details (0.18.0 UI).*
 
 ## Features
 
@@ -24,9 +30,9 @@ is required. It does not patch the native Horizon Cloud Save interface.
   refresh with X. Matching saves disable redundant upload/download.
 - Manual backup, download to SD, restore into an existing or new supported
   account save area, and import into another account/profile.
-- Per-game **and profile** opt-in automatic upload after a game actually
+- Per-game **and profile**, per-NAND opt-in automatic upload after a game actually
   closes (HOME or sleep alone does not count).
-- Optional background worker autostart, gated to emuMMC and HOME readiness;
+- Optional background worker autostart, gated to compatible Atmosphère and HOME readiness;
   optional system-wide transfer notifications through Ultrahand.
 - Bounded streaming and resumable upload, SHA-256 and exact-size verification
   against Drive metadata before replacing the published archive; normally no
@@ -57,6 +63,25 @@ with an explicitly selected compatible profile. They contain personal game
 save data: keep them private. OAuth session data is separate, stored on SD,
 and protected with a local key; someone who obtains both the vault and the
 key may access the remembered session. Do not share either.
+
+### Using both NAND environments
+
+When both NANDs share an SD card, the Google session, diagnostics and
+worker start/stop/autostart settings are shared, but auto-upload preferences,
+queued jobs, close events, operation locks and restore fences are kept
+separately. Existing emuMMC preferences remain in their original location;
+sysMMC uses a separate state directory and auto-upload is initially off for
+every game/profile there. A queued job from one NAND is never consumed on
+the other. Sign-out clears pending jobs from both NANDs before relinking
+another Google account.
+
+Cloud archives are still keyed by title and profile, not NAND. If the same
+profile UID was cloned between sysMMC and emuMMC, both intentionally share
+one Latest.bin and its History. Before playing on the other NAND, restore
+the newest backup if needed. Enabling automatic uploads on both without
+syncing first can replace Latest.bin with progress from the other NAND;
+prior verified versions remain available according to the retention limit.
+The Manager displays the active NAND in Settings and the restore confirmation.
 
 ### Architecture and limits
 
@@ -143,10 +168,10 @@ headers/libraries (e.g. Debian 12: `build-essential libmbedtls-dev`).
 ./test.sh
 ```
 
-The 20 suites use synthetic data, not a Google account or real saves.
+The 21 suites use synthetic data, not a Google account or real saves.
 They cover streaming, resume/retry, restore rollback, validation, exact-slot
 organization and retention, SHA-256 proof, profile isolation, UTF-8 and
-worker policy. The 0.18.0 build has also passed actual console startup,
+worker policy and firmware/NAND eligibility. The 0.18.0 build has also passed actual console startup,
 metadata comparison and a real changed-save automatic upload.
 
 ## Mandatory: create your own Google Cloud project
@@ -197,7 +222,7 @@ grant broader access as a workaround.
 
 ## Install and use
 
-1. Back up the SD and critical saves. Boot Atmosphère in **emuMMC**.
+1. Back up the SD and critical saves. Boot compatible Atmosphère in sysMMC or emuMMC (not stock firmware).
 2. Copy the generated `sd/` contents to the SD root, and install your own
    private OAuth JSON at the path above. No autostart flag is prepackaged.
 3. Close all games, enter Homebrew Menu through Album and launch NXCloud.
@@ -206,8 +231,7 @@ grant broader access as a workaround.
 4. Wait for the first library scan. Select a game/profile and press A for
    actions. Start with a manual upload; confirm a verified current archive
    exists on Drive before testing restore.
-5. Open Settings with B; select worker start (Minus), then enable per-slot
-   Auto Upload from Save Options if desired. Enable Start with system
+5. Open Settings with B; verify the current NAND, select worker start (Minus), then enable per-slot Auto Upload from Save Options if desired. Enable Start with system
    (ZR, confirm) only after manual worker testing passes. The worker waits
    for HOME readiness on reboot. Close a game completely to trigger upload.
 6. For system-wide popups install a compatible
@@ -257,7 +281,8 @@ OAuth client JSON, session files, SD backups or raw save archives.
 
 ## Project status and credits
 
-0.18.0 is a beta source release, tested on one emuMMC system. Support for
+0.19.0 is a beta compatibility update. Only the previous 0.18.0
+configuration has been tested on a physical console so far. Support for
 other cloud providers is a possible future direction, not an implemented
 feature.
 

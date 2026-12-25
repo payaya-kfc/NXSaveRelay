@@ -24,7 +24,7 @@ void __appInit(void){
     SetSysFirmwareVersion fw{};if(R_FAILED(setsysInitialize()))return;
     auto rc=setsysGetFirmwareVersion(&fw);setsysExit();if(R_FAILED(rc))return;
     hosversionSet(MAKEHOSVERSION(fw.major,fw.minor,fw.micro));
-    if(hosversionGet()!=MAKEHOSVERSION(23,0,1)||!nx::verifiedEmummc())return;
+    if(!nx::initializeEnvironment())return;
     if(R_FAILED(fsInitialize()))return;
     fsReady=true;
     if(R_FAILED(fsdevMountSdmc()))return;
@@ -53,7 +53,7 @@ static ProcessState pollPM(GameProcess&proc){
 // Only ordinary account saves. The worker never mounts a save writable or creates
 // an account save area. Resolve the profile fingerprint from the real UID.
 static bool workerRows(uint64_t title,std::vector<SaveRow>&rows){
-    rows.clear();if(!verifiedEmummc())return false;
+    rows.clear();if(!supportedEnvironment())return false;
     FsSaveDataInfoReader reader{};auto rc=fsOpenSaveDataInfoReader(&reader,FsSaveDataSpaceId_User);if(R_FAILED(rc))return false;
     bool ok=true;for(;;){FsSaveDataInfo data[16]{};s64 count=0;rc=fsSaveDataInfoReaderRead(&reader,data,16,&count);if(R_FAILED(rc)||count<0||count>16){ok=false;break;}if(!count)break;
         for(s64 i=0;i<count;i++){auto&f=data[i];if(f.application_id!=title||f.save_data_type!=FsSaveDataType_Account||f.save_data_space_id!=FsSaveDataSpaceId_User||f.save_data_rank!=FsSaveDataRank_Primary||f.save_data_index||f.system_save_data_id||!accountUidIsValid(&f.uid))continue;
@@ -98,7 +98,7 @@ static bool processOne(){
 }
 int main(){
     using namespace nx;
-    if(!initialized||!timeReady||!pathExists(workerEnabled)||pathExists(SIGNED_OUT))return 0;
+    if(!initialized||!timeReady||!pathExists(workerEnabled)||pathExists(SIGNED_OUT)||!ensureStateRoot())return 0;
     if(pathExists(workerReady)&&remove(workerReady))return 0;
     if(pathExists(workerBoot)){
         // Only auto-start after the real HOME process exists. No OLSC interception.
@@ -113,7 +113,7 @@ int main(){
     GameProcess initial;auto state=pollPM(initial);std::vector<SaveRow>preflight;
     if(state==nx::ProcessState::Unknown||!workerRows(0,preflight)){logstep("Worker preflight failed; no queue activity");return 0;}
     if(!durableFlag(workerReady))return 0;
-    logstep("READY NXCloud worker 0.18.0 heap6 post-boot; no OLSC, no live writes");logstep(timeReady?"Time service ready":"Time service unavailable");memoryReport("Idle");
+    logstep(string("READY NXCloud worker 0.19.0 heap6 post-boot; NAND=")+nandName(activeNand)+"; no OLSC, no live writes");logstep(timeReady?"Time service ready":"Time service unavailable");memoryReport("Idle");
     CloseDetector detector;GameProcess observed{};uint64_t observedEpoch=0;bool knownEpoch=false;if(state==nx::ProcessState::Running){detector.observe(state,initial);observed=initial;knownEpoch=fenceEpoch(nullptr,observedEpoch);}
     uint64_t retryAt=0;unsigned failures=0;
     while(pathExists(workerEnabled)&&!pathExists(SIGNED_OUT)){

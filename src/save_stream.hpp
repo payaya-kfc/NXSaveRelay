@@ -34,7 +34,7 @@ struct SdWriter {
     bool finish(){if(!opened||offset!=total){logstep("Writer incomplete offset="+std::to_string(offset));return false;}Result flush=fsFileFlush(&f);fsFileClose(&f);opened=false;Result commit=R_SUCCEEDED(flush)?fsFsCommit(&sd):flush;logstep("Stage flush rc="+std::to_string(flush)+" commit rc="+std::to_string(commit)+" bytes="+std::to_string(offset));close();return R_SUCCEEDED(flush)&&R_SUCCEEDED(commit);}
 };
 inline bool captureStream(const SaveRow&row,uint64_t marker,const string&archive,StreamInfo&info,bool emitFile,CancelCheck canceled=nullptr){
-    if((canceled&&canceled())||!verifiedEmummc()||hosversionGet()!=MAKEHOSVERSION(23,0,1))return false;
+    if((canceled&&canceled())||!supportedEnvironment())return false;
     FsSaveDataAttribute attr{};attr.application_id=row.info.application_id;attr.uid=row.info.uid;attr.save_data_type=FsSaveDataType_Account;attr.save_data_rank=FsSaveDataRank_Primary;
     FsFileSystem fs{};Result rc=fsOpenReadOnlySaveDataFileSystem(&fs,FsSaveDataSpaceId_User,&attr);if(R_FAILED(rc)){logstep("Read-only mount failed "+std::to_string(rc));return false;}
     std::vector<StreamEntry>a,b;auto sort=[](auto&v){std::sort(v.begin(),v.end(),[](auto&x,auto&y){return x.path<y.path;});};bool ok=scan(fs,"",a,0,canceled);sort(a);

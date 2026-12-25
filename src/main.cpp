@@ -114,7 +114,7 @@ Response transport(const string&m,const string&u,const string&t,const string&bod
     curl_slist*h=nullptr;auto add=[&](const string&v){auto*p=curl_slist_append(h,v.c_str());if(p)h=p;else r.net=CURLE_OUT_OF_MEMORY;};
     add("Expect:");add("Cache-Control: no-cache");if(!token.empty())add("Authorization: Bearer "+token);if(!t.empty())add("Content-Type: "+t);
 #define OPT(k,v) do{if(!r.net)r.net=curl_easy_setopt(c,CURLOPT_##k,v);}while(0)
-    OPT(URL,u.c_str());OPT(SSL_VERIFYPEER,1L);OPT(SSL_VERIFYHOST,2L);OPT(FOLLOWLOCATION,0L);OPT(PROTOCOLS,(long)CURLPROTO_HTTPS);OPT(NOSIGNAL,1L);OPT(TIMEOUT,20L);OPT(CONNECTTIMEOUT,8L);OPT(USERAGENT,"NXCloudManager/0.16.1");
+    OPT(URL,u.c_str());OPT(SSL_VERIFYPEER,1L);OPT(SSL_VERIFYHOST,2L);OPT(FOLLOWLOCATION,0L);OPT(PROTOCOLS,(long)CURLPROTO_HTTPS);OPT(NOSIGNAL,1L);OPT(TIMEOUT,20L);OPT(CONNECTTIMEOUT,8L);OPT(USERAGENT,"NXCloudManager/0.19.0");
     Collector ctx{&r.data,(m=="GET"&&u.size()>=10&&u.substr(u.size()-10)=="?alt=media")?realMax:size_t(131072)};
     OPT(WRITEFUNCTION,collect);OPT(WRITEDATA,&ctx);OPT(HTTPHEADER,h);
     if(m!="GET"){OPT(POSTFIELDS,body.data());OPT(POSTFIELDSIZE,(long)body.size());if(m=="POST"){OPT(POST,1L);}else{OPT(CUSTOMREQUEST,m.c_str());}}
@@ -154,7 +154,7 @@ static bool automaticLogin(){
 #ifndef NX_WORKER
 static bool rememberManager(){
     if(drive.refreshToken.empty()||!storeAuto()||!markAccount(MANAGED))return false;
-    if(existsPath(SIGNED_OUT)){for(auto&job:pendingJobs())if(!retireQueued(job))return false;if(!clearEvents())return false;return remove(SIGNED_OUT)==0;}
+    if(existsPath(SIGNED_OUT)){if(!clearAccountQueues())return false;return remove(SIGNED_OUT)==0;}
     return true;
 }
 static bool signOutManager(){
@@ -185,7 +185,7 @@ static Wire wire(const string&method,const string&url,const string&body,const st
     if(!r.net){r.net=curl_easy_perform(c);}curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&r.http);curl_easy_cleanup(c);curl_slist_free_all(h);return r;
 }
 bool gate(){
-    if(!verifiedEmummc()||hosversionGet()!=MAKEHOSVERSION(23,0,1))return false;
+    if(!supportedEnvironment())return false;
 #ifdef NX_WORKER
     if(!pathExists(workerEnabled)||pathExists(SIGNED_OUT))return false;
 #else
@@ -468,7 +468,7 @@ static bool canAct(SaveCommand cmd,const ManagerRow&r){
 }
 static void invokeSaveAction(SaveCommand cmd){
     if(cursor>=items.size()||!canAct(cmd,items[cursor])){status="Action unavailable for this save.";return;}
-    if(cmd==SaveCommand::Auto){drainSelection();status=toggleAuto(items[cursor])?"Auto upload preference saved.":"Could not save preference.";return;}
+    if(cmd==SaveCommand::Auto){drainSelection();status=toggleAuto(items[cursor])?"Auto upload preference saved for this NAND.":"Could not save preference.";return;}
     drawerOpen=false;
     if(cmd==SaveCommand::Upload){drainSelection();confirmUpload=true;}
     else openTargets(cmd==SaveCommand::Import);
@@ -494,12 +494,12 @@ static void drawManager(){
     ++uiRebuilds;drawnUi=liveUiState();
     root->clearViews();++artFrame;root->setBackgroundColor(p.bg);
     label(root,80,25,360,52,showSettings?"Settings":"Save Data Cloud",33,p.text);
-    label(root,445,28,425,46,showSettings?"NXCloud v0.18.0":cursor<items.size()?hex64(items[cursor].row.key.title):"NXCloud",18,p.muted);
+    label(root,445,28,425,46,showSettings?string("NXCloud v0.19.0 · ")+nandName(activeNand):cursor<items.size()?hex64(items[cursor].row.key.title):"NXCloud",18,p.muted);
     label(root,917,27,303,48,drive.token.empty()?"Drive disconnected":"Google Drive connected",20,drive.token.empty()?p.warn:p.accent);
     line(root,30,86,1220,p.border);
     if(!environmentValid){
-        label(root,180,230,920,70,"Verified emuMMC required",38,p.warn,true);
-        label(root,180,310,920,60,"Operations are disabled outside the supported emuMMC environment.",23,p.muted,true,true);
+        label(root,180,230,920,70,"Compatible Atmosphere required",38,p.warn,true);
+        label(root,180,310,920,60,"Firmware 23.0+ and Atmosphere 1.12.3+ required.",23,p.muted,true,true);
     }else if(waitingLock){
         label(root,180,240,920,72,"Waiting for background operation",34,p.text,true);
         label(root,180,320,920,65,"Minus: request worker stop  /  + Exit",23,p.muted,true);
@@ -515,7 +515,7 @@ static void drawManager(){
         bool connected=!drive.token.empty(),running=drawnUi.worker!=0;
         setting(root,109,"Google account","Remembered sign-in works automatically.",connected?"L · Sign out":"L · Link Google",p,true,settingsCursor==0);
         setting(root,195,"Background service","Uploads changed saves after a game closes.",running?(drawnUi.worker==2?"− · Running":"− · Starting"):"− · Start worker",p,connected,settingsCursor==1);
-        setting(root,281,"Start with system","Waits until emuMMC startup is ready.",drawnUi.boot?"ZR · On":"ZR · Off",p,connected,settingsCursor==2);
+        setting(root,281,"Start with system","Shared SD setting; waits for HOME startup.",drawnUi.boot?"ZR · On":"ZR · Off",p,connected,settingsCursor==2);
         setting(root,367,"Diagnostics","Enable only for troubleshooting.",diagnosticsDisplay?"R Stick · On":"R Stick · Off",p,true,settingsCursor==3);
         setting(root,453,"Repair cloud organization","Restore Title ID / Profile / Latest.bin + 3 history.","→ Repair",p,connected,settingsCursor==4);
     }else{
@@ -578,7 +578,7 @@ static void drawManager(){
     }
     label(root,80,616,1130,30,footerStatus,17,p.muted);
     line(root,30,649,1220,p.border);
-    label(root,80,658,280,50,showSettings?"NXCloud v0.18.0":items.empty()?"0 / 0":std::to_string(cursor+1)+" / "+std::to_string(items.size()),20,p.text);
+    label(root,80,658,280,50,showSettings?string("NXCloud v0.19.0 · ")+nandName(activeNand):items.empty()?"0 / 0":std::to_string(cursor+1)+" / "+std::to_string(items.size()),20,p.text);
     if(showSettings){
         hint(root,780,662,"B","Back",116,p);hint(root,900,662,"X","Refresh",155,p);hint(root,1055,662,"A","Select",146,p);
     }else{
@@ -621,10 +621,10 @@ static void drawManager(){
         }
         line(root,30,649,1220,p.border);hint(root,1000,662,"B","Back",105,p);hint(root,1115,662,"A","Select",108,p);
     }
-    if(confirmBoot)modal(root,p,pathExists(workerBoot)?"Disable start with system?":"Start NXCloud with system?",pathExists(workerBoot)?"The current worker keeps running until stopped.":"Worker waits until system startup, emuMMC only.","Recovery: remove only this worker's boot2.flag in Hekate.","A Confirm     B Cancel");
+    if(confirmBoot)modal(root,p,pathExists(workerBoot)?"Disable start with system?":"Start NXCloud with system?",pathExists(workerBoot)?"The current worker keeps running until stopped.":"Shared SD setting; starts on either Atmosphere NAND.","Recovery: remove only this worker's boot2.flag in Hekate.","A Confirm     B Cancel");
     if(confirmOrganize)modal(root,p,"Organize NXCloud on Drive?","Title ID / Profile / Latest.bin + History","Keep Latest + 3 history. Older backups move to Drive Trash.","A Confirm     B Cancel");
     if(confirmSignOut)modal(root,p,"Sign out of Google Drive?","Cloud saves are unchanged.","The background service will stop.","A Confirm     B Cancel");
-    if(confirmUpload||confirmRestore)modal(root,p,confirmUpload?"Upload this save?":restoreTarget.missing?"Create and import save?":"Replace local save?",confirmRestore&&cursor<items.size()?"Destination: "+items[cursor].row.label+" / "+restoreTarget.row.profileName:"Existing cloud backup is kept until verification.",confirmRestore?(restoreTarget.missing?"Create a new empty save area; no existing save overwritten.":"A verified rollback is saved before any live write."):"NXCloud verifies the uploaded archive before publishing Latest.",confirmRestore?"Hold ZL + ZR and press A     B Cancel":"A Confirm     B Cancel");
+    if(confirmUpload||confirmRestore)modal(root,p,confirmUpload?"Upload this save?":restoreTarget.missing?"Create and import save?":"Replace local save?",confirmRestore&&cursor<items.size()?string("Destination (")+nandName(activeNand)+"): "+items[cursor].row.label+" / "+restoreTarget.row.profileName:"Existing cloud backup is kept until verification.",confirmRestore?(restoreTarget.missing?"Create a new empty save area; no existing save overwritten.":"A verified rollback is saved before any live write."):"NXCloud verifies the uploaded archive before publishing Latest.",confirmRestore?"Hold ZL + ZR and press A     B Cancel":"A Confirm     B Cancel");
     if(!busy.empty())modal(root,p,"Please wait",busy,"Keep NXCloud open during this operation.","");
     if(drawnUi.toast){box(root,32,24,650,60,p.selected,8);label(root,50,24,610,60,toast,24,p.accent);}
     uiRunning=brls::Application::mainLoop();
@@ -679,7 +679,7 @@ static bool cloudExport(ManagerRow&r){
 
 }
 int main(){using namespace nx;
-    environmentValid=verifiedEmummc()&&hosversionGet()==MAKEHOSVERSION(23,0,1);
+    environmentValid=initializeEnvironment()&&ensureStateRoot();
     if(environmentValid){mkdir(ROOT,0700);logstep("Borealis graphics init");}
     brls::Logger::setLogLevel(brls::LogLevel::LOG_ERROR);
     if(!brls::Application::init()){if(environmentValid)logstep("Borealis graphics init failed");return 1;}
@@ -692,8 +692,8 @@ int main(){using namespace nx;
     brls::Application::blockInputs(true); // Preserve the tested raw controller safety gates.
     uiRunning=true;
     PadState pad;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);
-    if(environmentValid){mkdir(ROOT,0700);diagnosticsDisplay=diagnosticsEnabled();waitingLock=!appLock.acquire(true);logstep("NXCloud standalone 0.18.0 Borealis split view start");logstep(brls::Application::getFont(brls::FONT_REGULAR)>=0?"PASS Borealis system font loaded":"Borealis font unavailable");memoryReport("Manager startup");if(!waitingLock&&automaticLogin()){status=refreshCatalog()?"Library loaded.":"Cloud or comparison unavailable; X retry.";}else status="L to link Google.";busy.clear();}
-    else status="No operations enabled outside verified emuMMC.";
+    if(environmentValid){mkdir(ROOT,0700);diagnosticsDisplay=diagnosticsEnabled();waitingLock=!appLock.acquire(true);logstep(string("NXCloud standalone 0.19.0 Borealis split view start; NAND=")+nandName(activeNand));logstep(brls::Application::getFont(brls::FONT_REGULAR)>=0?"PASS Borealis system font loaded":"Borealis font unavailable");memoryReport("Manager startup");if(!waitingLock&&automaticLogin()){status=refreshCatalog()?"Library loaded.":"Cloud or comparison unavailable; X retry.";}else status="L to link Google.";busy.clear();}
+    else status="Unsupported firmware or Atmosphere; no save operations.";
     drawManager();uint64_t nowDraw=seconds();bool wasFocused=appletGetFocusState()==AppletFocusState_InFocus;
     while(uiRunning){
         padUpdate(&pad);auto k=padGetButtonsDown(&pad);auto now=seconds();if(k&HidNpadButton_Plus)break;
@@ -714,7 +714,7 @@ int main(){using namespace nx;
         if(k&HidNpadButton_StickR){
             bool was=diagnosticsEnabled();bool ok=toggleDiagnostics();diagnosticsDisplay=diagnosticsEnabled();
             status=ok?(was?"Diagnostics disabled; previous logs retained.":"Diagnostics enabled for manager and background worker."):"Could not change diagnostics setting.";
-            if(ok&&!was){logstep("Diagnostics explicitly enabled, NXCloud 0.18.0 Borealis split view");memoryReport("Manager");}
+            if(ok&&!was){logstep(string("Diagnostics explicitly enabled, NXCloud 0.19.0; NAND=")+nandName(activeNand));memoryReport("Manager");}
             drawManager();continue;
         }
         if(waitingLock){
@@ -743,10 +743,10 @@ int main(){using namespace nx;
                 busy.clear();refreshCatalog(false);status=ok?"Drive organized; verified saves retained.":"Organization incomplete; verified saves retained. Retry to resume.";}
         }else if(confirmBoot){
             if(k&HidNpadButton_B){confirmBoot=false;status="Canceled.";}
-            else if(k&HidNpadButton_A){confirmBoot=false;bool was=pathExists(workerBoot);bool ok=was?disableWorkerBoot():(gate()&&!drive.token.empty()&&!pathExists(SIGNED_OUT)&&enableWorkerBoot());status=ok?(was?"Auto-start disabled.":"Auto-start enabled for next emuMMC boot."):"Could not change auto-start.";logstep(status);}
+            else if(k&HidNpadButton_A){confirmBoot=false;bool was=pathExists(workerBoot);bool ok=was?disableWorkerBoot():(gate()&&!drive.token.empty()&&!pathExists(SIGNED_OUT)&&enableWorkerBoot());status=ok?(was?"Auto-start disabled.":"Auto-start enabled for next Atmosphere boot."):"Could not change auto-start.";logstep(status);}
         }else if(confirmSignOut){
             if(k&HidNpadButton_B){confirmSignOut=false;status="Canceled.";}
-            else if(k&HidNpadButton_A){confirmSignOut=false;drainSelection();if(signOutManager()){stopWorkerRequested();for(auto&job:pendingJobs())retireQueued(job);clearEvents();clearPending(true);items.clear();targets.clear();status="Signed out. Press L to link a Google account.";}else status="Unable to persist sign-out; retry."; }
+            else if(k&HidNpadButton_A){confirmSignOut=false;drainSelection();if(signOutManager()){stopWorkerRequested();clearAccountQueues();clearPending(true);items.clear();targets.clear();status="Signed out. Press L to link a Google account.";}else status="Unable to persist sign-out; retry."; }
         }else if(pickingTarget){
             if(k&HidNpadButton_B){pickingTarget=false;status="Canceled.";}
             else if(k&HidNpadButton_Up)targetCursor=(targetCursor+targets.size())%(targets.size()+1);
