@@ -117,7 +117,7 @@ int main(){
     GameProcess initial;auto state=pollPM(initial);std::vector<SaveRow>preflight;
     if(state==nx::ProcessState::Unknown||!workerRows(0,preflight)){logstep("Worker preflight failed; no queue activity");return 0;}
     if(!durableFlag(workerReady))return 0;
-    logstep(string("READY NXCloud worker 0.19.1 heap6 post-boot; NAND=")+nandName(activeNand)+"; no OLSC, no live writes");logstep(timeReady?"Time service ready":"Time service unavailable");memoryReport("Idle");
+    logstep(string("READY NXSaveRelay worker 0.19.2 heap6 post-boot; NAND=")+nandName(activeNand)+"; no OLSC, no live writes");logstep(timeReady?"Time service ready":"Time service unavailable");memoryReport("Idle");
     CloseDetector detector;GameProcess observed{};uint64_t observedEpoch=0;bool knownEpoch=false;if(state==nx::ProcessState::Running){detector.observe(state,initial);observed=initial;knownEpoch=fenceEpoch(nullptr,observedEpoch);}
     uint64_t retryAt=0;unsigned failures=0;
     while(pathExists(workerEnabled)&&!pathExists(SIGNED_OUT)){

@@ -1,5 +1,5 @@
 // Borealis's Switch platform needs system UI services and ROMFS.
-// Deliberately leave BSD/socket and curl initialization to the existing NXCloud backend.
+// Deliberately leave BSD/socket and curl initialization to the existing NXSaveRelay backend.
 #include <switch.h>
 void userAppInit(void) {
     appletLockExit();

@@ -72,3 +72,17 @@ bytes downloaded) and worker autostart. No unwanted pending job, event,
 or operation lock was observed after app exit. Manager measured heap
 30.81 MiB; worker idle process memory 7.11 MiB. This was a read-only
 comparison, not a new upload, restore, sysMMC or alternate-firmware test.
+
+## 0.19.2 — NXSaveRelay rename
+
+The Manager, worker, notifications and build output use the new brand.
+Cloud root and ownership tags, profile fingerprint domain, archive formats,
+SD configuration paths, worker program ID and OAuth session format are
+unchanged. All 21 host suites passed; both Switch targets built successfully.
+Homebrew metadata confirms NXSaveRelay 0.19.2. Actual console testing of this
+renamed build is still pending.
+
+```text
+48662b05d2918323c28db2dca0078621647e76792bba5c36f1a0e390b8c5f841  sd/switch/NXSaveRelay/NXSaveRelay.nro
+0f123998406612d8b78f9ca35ace80a43faa3e5116b839c301e7b1c87e5ad384  sd/atmosphere/contents/420000004E584357/exefs.nsp
+```

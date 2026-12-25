@@ -115,7 +115,7 @@ Response transport(const string&m,const string&u,const string&t,const string&bod
     curl_slist*h=nullptr;auto add=[&](const string&v){auto*p=curl_slist_append(h,v.c_str());if(p)h=p;else r.net=CURLE_OUT_OF_MEMORY;};
     add("Expect:");add("Cache-Control: no-cache");if(!token.empty())add("Authorization: Bearer "+token);if(!t.empty())add("Content-Type: "+t);
 #define OPT(k,v) do{if(!r.net)r.net=curl_easy_setopt(c,CURLOPT_##k,v);}while(0)
-    OPT(URL,u.c_str());OPT(SSL_VERIFYPEER,1L);OPT(SSL_VERIFYHOST,2L);OPT(FOLLOWLOCATION,0L);OPT(PROTOCOLS,(long)CURLPROTO_HTTPS);OPT(NOSIGNAL,1L);OPT(TIMEOUT,20L);OPT(CONNECTTIMEOUT,8L);OPT(USERAGENT,"NXCloudManager/0.19.1");
+    OPT(URL,u.c_str());OPT(SSL_VERIFYPEER,1L);OPT(SSL_VERIFYHOST,2L);OPT(FOLLOWLOCATION,0L);OPT(PROTOCOLS,(long)CURLPROTO_HTTPS);OPT(NOSIGNAL,1L);OPT(TIMEOUT,20L);OPT(CONNECTTIMEOUT,8L);OPT(USERAGENT,"NXSaveRelay/0.19.2");
     Collector ctx{&r.data,(m=="GET"&&u.size()>=10&&u.substr(u.size()-10)=="?alt=media")?realMax:size_t(131072)};
     OPT(WRITEFUNCTION,collect);OPT(WRITEDATA,&ctx);OPT(HTTPHEADER,h);
     if(m!="GET"){OPT(POSTFIELDS,body.data());OPT(POSTFIELDSIZE,(long)body.size());if(m=="POST"){OPT(POST,1L);}else{OPT(CUSTOMREQUEST,m.c_str());}}
@@ -190,7 +190,7 @@ static ApplicationAccess currentApplicationAccess(){
     u64 pid=0,self=0;auto rc=pmdmntGetApplicationProcessId(&pid);pmdmntExit();
     bool override=false,selfOk=false;
 #ifndef NX_WORKER
-    // Full-RAM title override hosts NXCloud itself, not the original game.
+    // Full-RAM title override hosts NXSaveRelay itself, not the original game.
     override=appletGetAppletType()==AppletType_Application;
     if(override&&R_SUCCEEDED(rc)&&pid)selfOk=R_SUCCEEDED(svcGetProcessId(&self,CUR_PROCESS_HANDLE));
 #endif
@@ -204,7 +204,7 @@ bool gate(){
     if(appletGetFocusState()!=AppletFocusState_InFocus)return false;
 #endif
     auto access=currentApplicationAccess();
-    logstep(access==ApplicationAccess::Idle?"PASS no application process running":access==ApplicationAccess::Self?"PASS NXCloud owns full-RAM application PID":"Gate blocked: unrelated application or PM query unavailable");
+    logstep(access==ApplicationAccess::Idle?"PASS no application process running":access==ApplicationAccess::Self?"PASS NXSaveRelay owns full-RAM application PID":"Gate blocked: unrelated application or PM query unavailable");
     return access!=ApplicationAccess::Blocked;
 }
 static Wire layoutRequest(const string&method,const string&url,const string&body){
@@ -509,7 +509,7 @@ static void drawManager(){
     ++uiRebuilds;drawnUi=liveUiState();
     root->clearViews();++artFrame;root->setBackgroundColor(p.bg);
     label(root,80,25,360,52,showSettings?"Settings":"Save Data Cloud",33,p.text);
-    label(root,445,28,425,46,showSettings?string("NXCloud v0.19.1 · ")+nandName(activeNand):cursor<items.size()?hex64(items[cursor].row.key.title):"NXCloud",18,p.muted);
+    label(root,445,28,425,46,showSettings?string("NXSaveRelay v0.19.2 · ")+nandName(activeNand):cursor<items.size()?hex64(items[cursor].row.key.title):"NXSaveRelay",18,p.muted);
     label(root,917,27,303,48,drive.token.empty()?"Drive disconnected":"Google Drive connected",20,drive.token.empty()?p.warn:p.accent);
     line(root,30,86,1220,p.border);
     if(!environmentValid){
@@ -518,7 +518,7 @@ static void drawManager(){
     }else if(waitingLock){
         label(root,180,240,920,72,"Waiting for background operation",34,p.text,true);
         label(root,180,320,920,65,"Minus: request worker stop  /  + Exit",23,p.muted,true);
-        label(root,180,385,920,64,"If stuck, hold ZL + ZR and press Minus to stop only NXCloud worker.",19,p.warn,true,true);
+        label(root,180,385,920,64,"If stuck, hold ZL + ZR and press Minus to stop only NXSaveRelay worker.",19,p.warn,true,true);
     }else if(linking){
         label(root,180,175,920,65,"Connect your Google account",38,p.text,true);
         label(root,180,254,920,46,"Open the following address on another device:",22,p.muted,true);
@@ -593,7 +593,7 @@ static void drawManager(){
     }
     label(root,80,616,1130,30,footerStatus,17,p.muted);
     line(root,30,649,1220,p.border);
-    label(root,80,658,280,50,showSettings?string("NXCloud v0.19.1 · ")+nandName(activeNand):items.empty()?"0 / 0":std::to_string(cursor+1)+" / "+std::to_string(items.size()),20,p.text);
+    label(root,80,658,280,50,showSettings?string("NXSaveRelay v0.19.2 · ")+nandName(activeNand):items.empty()?"0 / 0":std::to_string(cursor+1)+" / "+std::to_string(items.size()),20,p.text);
     if(showSettings){
         hint(root,780,662,"B","Back",116,p);hint(root,900,662,"X","Refresh",155,p);hint(root,1055,662,"A","Select",146,p);
     }else{
@@ -636,11 +636,11 @@ static void drawManager(){
         }
         line(root,30,649,1220,p.border);hint(root,1000,662,"B","Back",105,p);hint(root,1115,662,"A","Select",108,p);
     }
-    if(confirmBoot)modal(root,p,pathExists(workerBoot)?"Disable start with system?":"Start NXCloud with system?",pathExists(workerBoot)?"The current worker keeps running until stopped.":"Shared SD setting; starts on either Atmosphere NAND.","Recovery: remove only this worker's boot2.flag in Hekate.","A Confirm     B Cancel");
-    if(confirmOrganize)modal(root,p,"Organize NXCloud on Drive?","Title ID / Profile / Latest.bin + History","Keep Latest + 3 history. Older backups move to Drive Trash.","A Confirm     B Cancel");
+    if(confirmBoot)modal(root,p,pathExists(workerBoot)?"Disable start with system?":"Start NXSaveRelay with system?",pathExists(workerBoot)?"The current worker keeps running until stopped.":"Shared SD setting; starts on either Atmosphere NAND.","Recovery: remove only this worker's boot2.flag in Hekate.","A Confirm     B Cancel");
+    if(confirmOrganize)modal(root,p,"Organize cloud saves?","Title ID / Profile / Latest.bin + History","Keep Latest + 3 history. Older backups move to Drive Trash.","A Confirm     B Cancel");
     if(confirmSignOut)modal(root,p,"Sign out of Google Drive?","Cloud saves are unchanged.","The background service will stop.","A Confirm     B Cancel");
     if(confirmUpload||confirmRestore)modal(root,p,confirmUpload?"Upload this save?":restoreTarget.missing?"Create and import save?":"Replace local save?",confirmRestore&&cursor<items.size()?string("Destination (")+nandName(activeNand)+"): "+items[cursor].row.label+" / "+restoreTarget.row.profileName:"Existing cloud backup is kept until verification.",confirmRestore?(restoreTarget.missing?"Create a new empty save area; no existing save overwritten.":"A verified rollback is saved before any live write."):"NXCloud verifies the uploaded archive before publishing Latest.",confirmRestore?"Hold ZL + ZR and press A     B Cancel":"A Confirm     B Cancel");
-    if(!busy.empty())modal(root,p,"Please wait",busy,"Keep NXCloud open during this operation.","");
+    if(!busy.empty())modal(root,p,"Please wait",busy,"Keep NXSaveRelay open during this operation.","");
     if(drawnUi.toast){box(root,32,24,650,60,p.selected,8);label(root,50,24,610,60,toast,24,p.accent);}
     uiRunning=brls::Application::mainLoop();
 }
@@ -698,7 +698,7 @@ int main(){using namespace nx;
     if(environmentValid){mkdir(ROOT,0700);logstep("Borealis graphics init");}
     brls::Logger::setLogLevel(brls::LogLevel::LOG_ERROR);
     if(!brls::Application::init()){if(environmentValid)logstep("Borealis graphics init failed");return 1;}
-    brls::Application::createWindow("NXCloud");
+    brls::Application::createWindow("NXSaveRelay");
     if(environmentValid){logstep("PASS Borealis Deko3D window ready");memoryReport("Borealis GPU startup");}
     brls::Application::setGlobalQuit(false);
     managerUiRoot=new brls::Box(brls::Axis::COLUMN);
@@ -707,7 +707,7 @@ int main(){using namespace nx;
     brls::Application::blockInputs(true); // Preserve the tested raw controller safety gates.
     uiRunning=true;
     PadState pad;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);
-    if(environmentValid){mkdir(ROOT,0700);diagnosticsDisplay=diagnosticsEnabled();waitingLock=!appLock.acquire(true);logstep(string("NXCloud standalone 0.19.1 Borealis split view start; NAND=")+nandName(activeNand));logstep(brls::Application::getFont(brls::FONT_REGULAR)>=0?"PASS Borealis system font loaded":"Borealis font unavailable");memoryReport("Manager startup");if(!waitingLock&&automaticLogin()){status=refreshCatalog()?"Library loaded.":"Cloud or comparison unavailable; X retry.";}else status="L to link Google.";busy.clear();}
+    if(environmentValid){mkdir(ROOT,0700);diagnosticsDisplay=diagnosticsEnabled();waitingLock=!appLock.acquire(true);logstep(string("NXSaveRelay standalone 0.19.2 Borealis split view start; NAND=")+nandName(activeNand));logstep(brls::Application::getFont(brls::FONT_REGULAR)>=0?"PASS Borealis system font loaded":"Borealis font unavailable");memoryReport("Manager startup");if(!waitingLock&&automaticLogin()){status=refreshCatalog()?"Library loaded.":"Cloud or comparison unavailable; X retry.";}else status="L to link Google.";busy.clear();}
     else status="Unsupported firmware or Atmosphere; no save operations.";
     drawManager();uint64_t nowDraw=seconds();bool wasFocused=appletGetFocusState()==AppletFocusState_InFocus;
     while(uiRunning){
@@ -729,7 +729,7 @@ int main(){using namespace nx;
         if(k&HidNpadButton_StickR){
             bool was=diagnosticsEnabled();bool ok=toggleDiagnostics();diagnosticsDisplay=diagnosticsEnabled();
             status=ok?(was?"Diagnostics disabled; previous logs retained.":"Diagnostics enabled for manager and background worker."):"Could not change diagnostics setting.";
-            if(ok&&!was){logstep(string("Diagnostics explicitly enabled, NXCloud 0.19.1; NAND=")+nandName(activeNand));memoryReport("Manager");}
+            if(ok&&!was){logstep(string("Diagnostics explicitly enabled, NXSaveRelay 0.19.2; NAND=")+nandName(activeNand));memoryReport("Manager");}
             drawManager();continue;
         }
         if(waitingLock){

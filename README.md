@@ -1,11 +1,11 @@
-# NXCloud
+# NXSaveRelay
 
 **Cloud save backup and restore for Nintendo Switch homebrew.**
 
-NXCloud 0.19.1 is a standalone save manager for Atmosphère **sysMMC and emuMMC**,
+NXSaveRelay 0.19.2 (formerly NXCloud) is a standalone save manager for Atmosphère **sysMMC and emuMMC**,
 with a Borealis/Deko3D interface and a lightweight background sysmodule.
 It stores portable save archives in your own Google Drive. No hosted
-NXCloud server, Nintendo Switch Online subscription or OpenPak account
+NXSaveRelay server, Nintendo Switch Online subscription or OpenPak account
 is required. It does not patch the native Horizon Cloud Save interface.
 
 > **Minimum requirements:** Horizon OS **23.0.0 or newer** and compatible
@@ -15,11 +15,11 @@ is required. It does not patch the native Horizon Cloud Save interface.
 > 0.19.1 also passed the Full RAM metadata comparison on that emuMMC configuration. The 0.19.x branch broadens the version and NAND checks. Other combinations and
 > sysMMC have not yet been tested on physical hardware. Back up important
 > saves independently. Running CFW on sysMMC may carry console/account
-> risks; NXCloud does not prevent Nintendo enforcement.
+> risks; NXSaveRelay does not prevent Nintendo enforcement.
 
-![NXCloud Manager split-view screenshot](docs/screenshot.png)
+![NXSaveRelay Manager split-view screenshot](docs/screenshot.png)
 
-*The NXCloud save library and selected save details (0.18.0 UI).*
+*The save library and selected save details (0.18.0 UI, before the rename).*
 
 ## Features
 
@@ -42,7 +42,7 @@ is required. It does not patch the native Horizon Cloud Save interface.
   checks the destination, and requires physical confirmation.
 - One current backup plus up to three previous versions per title/profile.
   Older eligible verified history is moved to Drive Trash, not permanently
-  deleted by NXCloud. Drive's own Trash retention rules apply.
+  deleted by NXSaveRelay. Drive's own Trash retention rules apply.
 - Opt-in diagnostic logging, disabled by default.
 
 ### Drive organization
@@ -56,9 +56,14 @@ NXCloud/
         <previous verified archives>
 ```
 
+The `NXCloud` Drive root, `nxcloud*` ownership properties, profile fingerprints,
+SD configuration directories and worker program ID remain unchanged for
+compatibility with existing NXCloud backups and remembered Google sessions.
+The rename does not move, duplicate or delete existing saves.
+
 New uploads stage directly inside the appropriate profile folder. Older
 verified flat-layout archives can migrate one way into this structure.
-Archive files are not encrypted by NXCloud; this enables portable recovery
+Archive files are not encrypted by NXSaveRelay; this enables portable recovery
 with an explicitly selected compatible profile. They contain personal game
 save data: keep them private. OAuth session data is separate, stored on SD,
 and protected with a local key; someone who obtains both the vault and the
@@ -109,8 +114,8 @@ Keep an independent backup; don't treat auto-upload as a replacement for it.
 Clone the repository **with submodules**:
 
 ```sh
-git clone --recurse-submodules https://github.com/payaya-kfc/NXCloud.git
-cd NXCloud
+git clone --recurse-submodules https://github.com/payaya-kfc/NXSaveRelay.git
+cd NXSaveRelay
 ```
 
 If already cloned without submodules:
@@ -156,7 +161,7 @@ Generated files:
 
 | File | Purpose |
 |---|---|
-| `sd/switch/NXCloud/NXCloud.nro` | Manager |
+| `sd/switch/NXSaveRelay/NXSaveRelay.nro` | Manager |
 | `sd/atmosphere/contents/420000004E584357/exefs.nsp` | Background worker |
 
 ### Host regression tests
@@ -201,7 +206,7 @@ OAuth for a limited-input device.
    The app also accepts Google's downloaded JSON if it uses an
    `installed` object with these fields. Do not commit the resulting file.
 7. Copy that private file to the root of your Switch SD card at
-   `/config/NXCloudDrive/google-client.json`. This directory name is
+   `/config/NXCloudDrive/google-client.json`. This legacy directory name is
    intentional; the Manager and worker both use it.
 
 External projects in **Testing** normally issue refresh tokens which expire
@@ -225,7 +230,7 @@ grant broader access as a workaround.
 1. Back up the SD and critical saves. Boot compatible Atmosphère in sysMMC or emuMMC (not stock firmware).
 2. Copy the generated `sd/` contents to the SD root, and install your own
    private OAuth JSON at the path above. No autostart flag is prepackaged.
-3. Close all games, enter Homebrew Menu through Album or hold R while starting a title for full-RAM Application mode, and launch NXCloud.
+3. Close all games, enter Homebrew Menu through Album or hold R while starting a title for full-RAM Application mode, and launch NXSaveRelay.
    Select L (Google account), open the offered URL on your own phone or PC,
    enter the displayed code and approve the requested Drive scope.
 4. Wait for the first library scan. Select a game/profile and press A for
@@ -236,7 +241,7 @@ grant broader access as a workaround.
    for HOME readiness on reboot. Close a game completely to trigger upload.
 6. For system-wide popups install a compatible
    [Ultrahand Overlay](https://github.com/ppkantorski/Ultrahand-Overlay)
-   separately, with its notification feature configured. NXCloud still
+   separately, with its notification feature configured. NXSaveRelay still
    works without Ultrahand; system-wide popups then are not guaranteed.
 
 ### Controls
@@ -266,11 +271,14 @@ SD-only exports are under `/config/NXCloudManager/downloads/`.
 Close games and the Manager; use the Manager's stop-worker action (Minus)
 first, then exit. Verify worker.ready and operation.lock are absent; avoid
 replacing the worker while an upload is pending. Disable its autostart if
-necessary. Back up the previous binaries before copying new ones. Reboot
+necessary. Back up the previous binaries before copying new ones. When upgrading from
+NXCloud, remove the old `/switch/NXCloud/NXCloud.nro` after installing the
+new `/switch/NXSaveRelay/NXSaveRelay.nro` to avoid duplicate menu entries.
+Keep `/config/NXCloudDrive/` and `/config/NXCloudManager/` intact. Reboot
 after changing the worker. If there is a boot issue, power off, use a safe
 SD access method such as Hekate USB Tool, and remove **only**
 `atmosphere/contents/420000004E584357/flags/boot2.flag`; this prevents
-NXCloud from starting at boot. Preserve save archives, account state and
+NXSaveRelay from starting at boot. Preserve save archives, account state and
 recovery files. To remove the app, stop the worker and remove only its
 specific NRO and program-ID directory; don't delete actual save data.
 
@@ -281,24 +289,25 @@ OAuth client JSON, session files, SD backups or raw save archives.
 
 ## Project status and credits
 
-0.19.1 is a beta compatibility and full-RAM update. On emuMMC, 0.19.0 passed startup, sign-in and the library catalog; its full-RAM checksum guard needed a correction. 0.19.1 permits the foreground Manager’s own verified application PID and continues to block unrelated running applications and failed PM queries. The worker suppresses known Manager PID exits. The 0.19.1 Full RAM console comparison passed: all three cloud-backed local saves synchronized without downloading archives, and the background worker started without creating spurious queued jobs. Support for
+0.19.2 renames the project to NXSaveRelay without changing the save or
+account formats. 0.19.1 was a beta compatibility and full-RAM update. On emuMMC, 0.19.0 passed startup, sign-in and the library catalog; its full-RAM checksum guard needed a correction. 0.19.1 permits the foreground Manager’s own verified application PID and continues to block unrelated running applications and failed PM queries. The worker suppresses known Manager PID exits. The 0.19.1 Full RAM console comparison passed: all three cloud-backed local saves synchronized without downloading archives, and the background worker started without creating spurious queued jobs. Support for
 other cloud providers is a possible future direction, not an implemented
 feature.
 
-NXCloud's original source is released under the [MIT License](LICENSE).
+NXSaveRelay's original source is released under the [MIT License](LICENSE).
 You may use, modify, redistribute, and build entirely new applications from
 it, including commercial derivatives, provided the copyright and license
 notice are preserved in copies or substantial portions of the code.
 Third-party code and assets retain their original licenses. See
 [third-party notices](docs/THIRD-PARTY.md) and licenses/.
 
-NXCloud is an independent homebrew project, not affiliated with Nintendo
+NXSaveRelay is an independent homebrew project, not affiliated with Nintendo
 or Google.
 
 ## A note from Payaya
 
 I won't be going on a promotional tour of Reddit, GBATemp, or any other
-platform for this project. NXCloud was built entirely through vibe coding.
+platform for this project. NXSaveRelay was built entirely through vibe coding.
 My contributions? Setting the direction, testing builds on actual hardware,
 and serving as Chief Electricity & Token Bill Officer.
 
