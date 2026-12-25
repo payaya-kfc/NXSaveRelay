@@ -20,7 +20,7 @@
 #include "manager_catalog.hpp"
 #include "layout_operations.hpp"
 #include "history_retention.hpp"
-#include "upload_proof.hpp"
+#include "upload_checkpoint.hpp"
 #include "notify.hpp"
 #include "worker_shared.hpp"
 #ifndef NX_WORKER
@@ -115,7 +115,7 @@ Response transport(const string&m,const string&u,const string&t,const string&bod
     curl_slist*h=nullptr;auto add=[&](const string&v){auto*p=curl_slist_append(h,v.c_str());if(p)h=p;else r.net=CURLE_OUT_OF_MEMORY;};
     add("Expect:");add("Cache-Control: no-cache");if(!token.empty())add("Authorization: Bearer "+token);if(!t.empty())add("Content-Type: "+t);
 #define OPT(k,v) do{if(!r.net)r.net=curl_easy_setopt(c,CURLOPT_##k,v);}while(0)
-    OPT(URL,u.c_str());OPT(SSL_VERIFYPEER,1L);OPT(SSL_VERIFYHOST,2L);OPT(FOLLOWLOCATION,0L);OPT(PROTOCOLS,(long)CURLPROTO_HTTPS);OPT(NOSIGNAL,1L);OPT(TIMEOUT,20L);OPT(CONNECTTIMEOUT,8L);OPT(USERAGENT,"NXSaveRelay/0.19.2");
+    OPT(URL,u.c_str());OPT(SSL_VERIFYPEER,1L);OPT(SSL_VERIFYHOST,2L);OPT(FOLLOWLOCATION,0L);OPT(PROTOCOLS,(long)CURLPROTO_HTTPS);OPT(NOSIGNAL,1L);OPT(TIMEOUT,20L);OPT(CONNECTTIMEOUT,8L);OPT(USERAGENT,"NXSaveRelay/0.19.3");
     Collector ctx{&r.data,(m=="GET"&&u.size()>=10&&u.substr(u.size()-10)=="?alt=media")?realMax:size_t(131072)};
     OPT(WRITEFUNCTION,collect);OPT(WRITEDATA,&ctx);OPT(HTTPHEADER,h);
     if(m!="GET"){OPT(POSTFIELDS,body.data());OPT(POSTFIELDSIZE,(long)body.size());if(m=="POST"){OPT(POST,1L);}else{OPT(CUSTOMREQUEST,m.c_str());}}
@@ -129,11 +129,11 @@ static bool storeAuto(){
     bool ok=saveAutomatic(AUTO_KEY,AUTO_VAULT,drive.id,drive.refreshToken,key,salt,nonce,hex64(randomGet64()));clear(key);return ok;
 }
 static bool markAccount(const char*path){
-    if(existsPath(path))return true;
+    if(existsPath(path))return R_SUCCEEDED(fsdevCommitDevice("sdmc"));
     FILE*f=fopen(path,"wb");if(!f)return false;
     bool ok=fwrite("NXACCOUNT1",1,10,f)==10&&fflush(f)==0;
     if(fclose(f))ok=false;
-    return ok&&existsPath(path);
+    return ok&&existsPath(path)&&R_SUCCEEDED(fsdevCommitDevice("sdmc"));
 }
 static bool automaticLogin(){
     if(existsPath(SIGNED_OUT))return false;
@@ -155,7 +155,7 @@ static bool automaticLogin(){
 #ifndef NX_WORKER
 static bool rememberManager(){
     if(drive.refreshToken.empty()||!storeAuto()||!markAccount(MANAGED))return false;
-    if(existsPath(SIGNED_OUT)){if(!clearAccountQueues())return false;return remove(SIGNED_OUT)==0;}
+    if(existsPath(SIGNED_OUT)){if(!clearAccountQueues())return false;return remove(SIGNED_OUT)==0&&R_SUCCEEDED(fsdevCommitDevice("sdmc"));}
     return true;
 }
 static bool signOutManager(){
@@ -239,8 +239,42 @@ static bool organizeLibrary(){
     return scanCatalog(drive,before,layout,&objects)&&organizeScanned(before,layout,objects);
 }
 #endif
+// Checkpoint metadata has no OAuth token or resumable bearer URL. Persist
+// the latter separately, sealed with the existing remembered-account key.
+static bool loadCheckpoint(const GameKey&key,UploadCheckpoint&c){
+    FILE*f=fopen(checkpointPath(key).c_str(),"rb");if(!f)return false;
+    string bytes(1025,0);size_t n=fread(bytes.data(),1,bytes.size(),f);bool ok=!ferror(f)&&n<bytes.size();if(fclose(f))ok=false;bytes.resize(n);
+    return ok&&decodeCheckpoint(bytes,key,c);
+}
+static bool saveCheckpoint(const UploadCheckpoint&c){
+    string path=checkpointPath(c.identity.key),tmp=path+".tmp",raw=encodeCheckpoint(c);if(raw.empty()||pathExists(path)||!eraseState(tmp))return false;
+    FILE*f=fopen(tmp.c_str(),"wb");if(!f)return false;bool ok=fwrite(raw.data(),1,raw.size(),f)==raw.size()&&fflush(f)==0;if(fclose(f))ok=false;
+    if(!ok||R_FAILED(fsdevCommitDevice("sdmc"))||rename(tmp.c_str(),path.c_str())||R_FAILED(fsdevCommitDevice("sdmc")))return false;
+    UploadCheckpoint check;return loadCheckpoint(c.identity.key,check)&&encodeCheckpoint(check)==raw;
+}
+static string sessionContext(const UploadCheckpoint&c){return hexBytes(sha256("NXSaveRelay resumable v1"+drive.id+encodeCheckpoint(c)));}
+static bool persistUploadSession(const UploadCheckpoint&c,const string&url){
+    if(!safeSession(url))return false;
+    string key;if(!readAutoKey(AUTO_KEY,key))return false;
+    string salt(16,0),nonce(12,0);randomGet(salt.data(),salt.size());randomGet(nonce.data(),nonce.size());string sealed=sealVault(key,sessionContext(c),url,salt,nonce);clear(key);
+    string path=uploadSessionPath(c.identity.key),tmp=path+".tmp";bool ok=false;
+    if(!sealed.empty()&&!pathExists(path)&&eraseState(tmp)){FILE*f=fopen(tmp.c_str(),"wb");if(f){ok=fwrite(sealed.data(),1,sealed.size(),f)==sealed.size()&&fflush(f)==0;if(fclose(f))ok=false;}}
+    clear(sealed);return ok&&R_SUCCEEDED(fsdevCommitDevice("sdmc"))&&rename(tmp.c_str(),path.c_str())==0&&R_SUCCEEDED(fsdevCommitDevice("sdmc"));
+}
+static bool recoverUploadSession(const UploadCheckpoint&c,string&url){
+    string key,sealed;bool ok=readAutoKey(AUTO_KEY,key)&&readVault(uploadSessionPath(c.identity.key),sealed)&&openVault(key,sessionContext(c),sealed,url)&&safeSession(url);clear(key);clear(sealed);if(!ok)clear(url);return ok;
+}
+static void cleanupUploadStage(const string&marker){
+    if(!markerValid(marker))return;
+    string dir=string(ROOT)+"/run-"+marker;
+    // Only scratch files from a known upload transaction; no rollback or game save.
+    eraseState(dir+"/capture.bin");eraseState(dir+"/download.bin");eraseState(dir+"/slotcheck.bin");rmdir(dir.c_str());
+}
+// Discard ordinary failed capture attempts that never reached a checkpoint;
+// a durable transaction is retained for restart and verification.
+struct UploadScratch{string marker;bool retain=false;~UploadScratch(){if(!retain)cleanupUploadStage(marker);}};
 // Production streaming provider. No stock HOME UI changes. Writes only after one-shot consent.
-static bool runBackup(const SaveRow&row){
+static bool runBackup(const SaveRow&row,bool explicitRestart=false){
     if(!gate()||drive.token.empty()||seconds()>=expiry)return false;
     Slots all;DriveLayout initialLayout;std::vector<LocatedArchive> existingRows;
     if(!scanCatalog(drive,all,initialLayout,&existingRows,&row.key))return false;
@@ -257,17 +291,63 @@ static bool runBackup(const SaveRow&row){
         StreamInfo current;uint64_t mk=strtoull(prior.items.front().marker.c_str(),nullptr,16);
         if(!mk||!captureStream(row,mk,"",current,false)||!gate())return false;
         auto compared=metadataState(prior.items.front(),current);
-        if(compared==SaveState::Synced){logstep("PASS current cloud slot metadata match; no upload");return true;}
+        if(compared==SaveState::Synced){
+            logstep("PASS current cloud slot metadata match; no upload");UploadCheckpoint completed;
+            if(loadCheckpoint(row.key,completed)&&completed.identity.id==prior.items.front().id){
+                cleanupUploadStage(completed.identity.marker);logstep("PASS recovered already verified publication; no duplicate upload");
+#ifdef NX_WORKER
+                workerTransfer=true;workerPublished=true;
+#endif
+            }
+            return true;
+        }
         if(compared!=SaveState::Different)return false;
         logstep("PASS prior archive metadata differs; no prior media download");
     }
 
-    uint64_t m=randomGet64();if(!m)return false;string marker=hex64(m),work=string(ROOT)+"/run-"+marker,capture=work+"/capture.bin",download=work+"/download.bin";if(mkdir(work.c_str(),0700))return false;
-    progress("1/4 Capture read-only save; verify durable SD stage...");StreamInfo local;if(!captureStream(row,m,capture,local,true)||!gate()){logstep("Capture failed; staging retained");return false;}
+    UploadCheckpoint checkpoint;bool recovering=pathExists(checkpointPath(row.key));
+    RecoveryState recovery=RecoveryState::Missing;string session;bool resumed=false;
+    const string previous=prior.items.empty()?"":prior.items.front().id;
+    StreamInfo local;uint64_t m=0;
+    if(recovering){
+        const bool valid=loadCheckpoint(row.key,checkpoint);
+        // A completed publication can be recognized by the normal current-slot
+        // byte comparison even when Drive temporarily omits its SHA-256.
+        if(valid&&checkpoint.identity.id==previous){if(!clearCheckpoint(row.key))return false;recovering=false;}
+        else if(!valid||checkpoint.identity.parent!=dir||checkpoint.previous!=previous){
+            if(!explicitRestart){logstep("Checkpoint invalid or cloud slot advanced; explicit upload confirmation required");return false;}
+            if(!clearCheckpoint(row.key))return false;
+            recovering=false;
+        }
+    }
+    if(recovering){
+        const auto&i=checkpoint.identity;
+        m=strtoull(i.marker.c_str(),nullptr,16);
+        if(!m||!captureStream(row,m,"",local,false)||!gate())return false;
+        if(!checkpointMatches(checkpoint,local)){
+            // A newer local save supersedes the unverified transaction.
+            if(!clearCheckpoint(row.key))return false;
+            recovering=false;logstep("Local save advanced; superseded upload checkpoint retired");
+        }else{
+            auto metadata=wire("GET",files+"/"+i.id+"?fields="+escape(uploadProofFields),"",{});recovery=recoverUploaded(metadata,i);
+            if(recovery==RecoveryState::Blocked||recovery==RecoveryState::Published){logstep("Recovery metadata ambiguous; no publication");if(!explicitRestart||!clearCheckpoint(row.key))return false;recovering=false;recovery=RecoveryState::Missing;}
+            if(recovering&&recovery==RecoveryState::Missing){
+                if(recoverUploadSession(checkpoint,session)){resumed=true;logstep("PASS recovered resumable session; query accepted range");}
+                else{if(!clearCheckpoint(row.key))return false;cleanupUploadStage(i.marker);recovering=false;logstep("Incomplete session unavailable; restart fresh from local save");}
+            }else if(recovering)logstep("PASS recovered fully uploaded staging object; skip media upload");
+        }
+    }
+    if(!recovering){m=randomGet64();if(!m)return false;}
+    string marker=hex64(m),work=string(ROOT)+"/run-"+marker,capture=work+"/capture.bin",download=work+"/download.bin";
+    if(mkdir(work.c_str(),0700)&&(!recovering||errno!=EEXIST))return false;
+    UploadScratch scratch{marker,recovering};
+    progress("1/4 Capture read-only save; verify durable SD stage...");
+    FileArchive src;StreamInfo staged;
+    bool reusable=recovering&&src.open(capture)&&verifyStream([&](uint64_t at,void*p,size_t n){return src.readAt(at,p,n);},src.total,row.key,staged)&&checkpointMatches(checkpoint,staged);
+    if(!reusable){src.close();if(recovering&&!eraseState(capture))return false;if(!captureStream(row,m,capture,local,true)||!gate()||!src.open(capture)||(recovering&&!checkpointMatches(checkpoint,local))){logstep("Capture failed; staging retained");return false;}}
     logstep("PASS streamed local capture title="+hex64(row.key.title)+" bytes="+std::to_string(local.archive)+" raw="+std::to_string(local.raw));
-    FileArchive src;if(!src.open(capture))return false;
     // Compare the verified active snapshot before publishing another one. This works across legacy and stream formats.
-    if(const auto*slot=currentSlot(prior,row.key);slot&&slot->sha256Checksum.empty()){
+    if(const auto*slot=currentSlot(prior,row.key);!recovering&&slot&&slot->sha256Checksum.empty()){
         progress("Prior checksum unavailable; checking archive fallback...");string oldPath=work+"/slotcheck.bin";SdWriter oldWriter;if(!oldWriter.create(oldPath,slot->bytes))return false;Compare readSlot{nullptr,&oldWriter};auto gotSlot=wire("GET",files+"/"+slot->id+"?alt=media","",{},&readSlot);bool durable=oldWriter.finish();
         if(gotSlot.net||gotSlot.http!=200||!readSlot.ok||readSlot.offset!=slot->bytes||!durable){logstep("Current slot unreadable; old slot kept, backup stopped");return false;}
         FileArchive old;StreamInfo original,now;string oldContent,newContent;
@@ -283,18 +363,31 @@ static bool runBackup(const SaveRow&row){
         if(dir.empty()){logstep("Structured save folder unavailable; prior backup kept");return false;}
     }
     logstep("PASS structured profile upload parent");
-    permitBackup=true;Response r;bool generated=drive.call("stream-save-id",r,"GET",files+"/generateIds?count=1&space=drive");permitBackup=false;if(!generated)return false;auto j=parse(r.data);auto a=get(j.get(),"ids");auto v=cJSON_GetArrayItem(a,0);string id=cJSON_IsString(v)&&v->valuestring?v->valuestring:"";if(!cJSON_IsArray(a)||cJSON_GetArraySize(a)!=1||!safeid(id))return false;
+    string id;
+    if(recovering)id=checkpoint.identity.id;
+    else{
+        permitBackup=true;Response r;bool generated=drive.call("stream-save-id",r,"GET",files+"/generateIds?count=1&space=drive");permitBackup=false;if(!generated)return false;auto j=parse(r.data);auto a=get(j.get(),"ids");auto v=cJSON_GetArrayItem(a,0);id=cJSON_IsString(v)&&v->valuestring?v->valuestring:"";if(!cJSON_IsArray(a)||cJSON_GetArraySize(a)!=1||!safeid(id))return false;
+        checkpoint={{row.key,id,dir,marker,src.total,local.fullDigest},previous};
+        if(!saveCheckpoint(checkpoint)){scratch.retain=pathExists(checkpointPath(row.key));logstep("Unable to durably create upload checkpoint; no transfer");return false;}
+        scratch.retain=true;
+    }
     auto props=[&](const string&status){return "{\"nxcloudDiagnostic\":\"real-save-v2\",\"nxcloudStatus\":\""+status+"\",\"nxcloudTitle\":\""+hex64(row.key.title)+"\",\"nxcloudProfile\":\""+row.key.profile+"\",\"nxcloudMarker\":\""+marker+"\"}";};
-    string meta="{\"id\":\""+id+"\",\"name\":\""+realName(row.key,marker)+"\",\"parents\":[\""+dir+"\"],\"mimeType\":\"application/octet-stream\",\"appProperties\":"+props("staging")+"}";
-    progress("2/4 Upload independent resumable snapshot...");auto begun=wire("POST",upload+"?uploadType=resumable&fields=id",meta,{"Content-Type: application/json; charset=UTF-8","X-Upload-Content-Type: application/octet-stream","X-Upload-Content-Length: "+std::to_string(src.total)});
-    logstep("Resumable initiation HTTP="+std::to_string(begun.http)+" curl="+std::to_string(begun.net));if(begun.net||begun.http!=200||!safeSession(begun.location))return false;
-    unsigned calls=0;bool ok=sendChunks(src,begun.location,id,[&](const string&session,const string&data,const string&range){
-#ifdef NX_WORKER
-        if(!gate()){Wire canceled;canceled.net=CURLE_ABORTED_BY_CALLBACK;return canceled;}
-#endif
-        auto reply=wire("PUT",session,data,{"Content-Type: application/octet-stream","Content-Range: "+range});++calls;memoryReport("Resumable chunk");logstep("Upload chunk/query "+std::to_string(calls)+" HTTP="+std::to_string(reply.http)+" curl="+std::to_string(reply.net));return reply;});clear(begun.location);if(!ok){logstep("Transfer incomplete; staging retained");return false;}
+    if(recovery!=RecoveryState::Uploaded){
+        progress("2/4 Upload independent resumable snapshot...");
+        if(!resumed){
+            string meta="{\"id\":\""+id+"\",\"name\":\""+realName(row.key,marker)+"\",\"parents\":[\""+dir+"\"],\"mimeType\":\"application/octet-stream\",\"appProperties\":"+props("staging")+"}";
+            auto begun=wire("POST",upload+"?uploadType=resumable&fields=id",meta,{"Content-Type: application/json; charset=UTF-8","X-Upload-Content-Type: application/octet-stream","X-Upload-Content-Length: "+std::to_string(src.total)});
+            logstep("Resumable initiation HTTP="+std::to_string(begun.http)+" curl="+std::to_string(begun.net));if(begun.net||begun.http!=200||!safeSession(begun.location))return false;
+            session=std::move(begun.location);if(!persistUploadSession(checkpoint,session))logstep("Session persistence unavailable; completed object recovery still enabled");
+        }
+        unsigned calls=0;bool expiredSession=false;bool ok=sendChunks(src,session,id,[&](const string&uri,const string&data,const string&range){
+            if(!gate()){Wire canceled;canceled.net=CURLE_ABORTED_BY_CALLBACK;return canceled;}
+            auto reply=wire("PUT",uri,data,{"Content-Type: application/octet-stream","Content-Range: "+range});++calls;memoryReport("Resumable chunk");logstep("Upload chunk/query "+std::to_string(calls)+" HTTP="+std::to_string(reply.http)+" curl="+std::to_string(reply.net));return reply;
+        },resumed,&expiredSession);clear(session);
+        if(!ok){if(expiredSession){auto meta=wire("GET",files+"/"+id+"?fields="+escape(uploadProofFields),"",{});if(recoverUploaded(meta,checkpoint.identity)==RecoveryState::Missing&&clearCheckpoint(row.key)){src.close();cleanupUploadStage(marker);logstep("Expired upload session; durable job will restart");}}logstep("Transfer incomplete; staging retained");return false;}
+    }else progress("2/4 Upload recovered; verifying Drive object...");
     progress("3/4 Verify uploaded SHA-256 and size from Drive...");
-    UploadIdentity identity{row.key,id,dir,marker,src.total,local.fullDigest};
+    const auto&identity=checkpoint.identity;
     auto proof=verifyUploaded(identity,[&](const string&url){
         if(!gate()){Wire blocked;blocked.net=CURLE_ABORTED_BY_CALLBACK;return blocked;}
         return wire("GET",url,"",{});
@@ -303,25 +396,27 @@ static bool runBackup(const SaveRow&row){
     bool mediaVerified=false;
     if(proof==UploadProof::ChecksumUnavailable){
         progress("Drive checksum unavailable; byte verification fallback...");
+        if(!eraseState(download))return false;
         SdWriter out;if(!out.create(download,src.total))return false;Compare compare{&src,&out};auto got=wire("GET",files+"/"+id+"?alt=media","",{},&compare);bool committed=out.finish();logstep("Fallback readback HTTP="+std::to_string(got.http)+" curl="+std::to_string(got.net)+" compared="+std::to_string(compare.offset));if(got.net||got.http!=200||!compare.ok||compare.offset!=src.total||!committed)return false;
         FileArchive dst;StreamInfo checked;
         if(!dst.open(download)||!verifyStream([&](uint64_t at,void*p,size_t n){return dst.readAt(at,p,n);},dst.total,row.key,checked)||checked.fullDigest!=local.fullDigest||checked.digest!=local.digest||checked.marker!=m)return false;
         mediaVerified=true;logstep("PASS fallback archive byte verification");
     }else logstep("PASS Drive SHA256 + exact archive size, identity and staging; media download bytes=0");
+    {Slots beforePublish;DriveLayout beforeLayout;if(!scanCatalog(drive,beforePublish,beforeLayout,nullptr,&row.key))return false;auto base=beforePublish.find(slotKey(row.key));if((base==beforePublish.end()?string():base->second.id)!=checkpoint.previous){logstep("Cloud current changed before publication; previous kept");return false;}}
     StreamInfo latestLocal;if(!gate()||!captureStream(row,m,"",latestLocal,false)||latestLocal.fullDigest!=local.fullDigest||latestLocal.digest!=local.digest){logstep("Local save changed before publication; stage not published");return false;}
+    if(!gate())return false;
     auto published=wire("PATCH",files+"/"+id+"?fields="+escape(uploadProofFields),"{\"appProperties\":"+props("verified")+"}",{"Content-Type: application/json"});
     auto afterProof=uploadMetadataProof(published,identity,"verified");
     if(!publishProofAccepted(afterProof,mediaVerified)){
-        // Keep the prior object. If this exact new file was published but the
-        // response is ambiguous or invalid, best-effort demote it; no delete.
-        if(gate()){
-            auto check=wire("GET",files+"/"+id+"?fields="+escape(uploadProofFields),"",{});
-            auto cj=parse(check.body);auto cp=get(cj.get(),"appProperties");
-            if(!check.net&&check.http==200&&str(cj.get(),"id")==id&&parentId(cj.get())==dir&&str(cp,"nxcloudStatus")=="verified"&&str(cp,"nxcloudDiagnostic")=="real-save-v2"&&str(cp,"nxcloudMarker")==marker&&str(cp,"nxcloudTitle")==hex64(row.key.title)&&str(cp,"nxcloudProfile")==row.key.profile){
-                auto demoted=wire("PATCH",files+"/"+id+"?fields="+escape("id,appProperties"),"{\"appProperties\":"+props("staging")+"}",{"Content-Type: application/json"});auto dj=parse(demoted.body);
-                logstep(!demoted.net&&demoted.http==200&&str(get(dj.get(),"appProperties"),"nxcloudStatus")=="staging"?"New object demoted to staging; prior kept":"Unable to confirm demotion; check cloud slot");
+        // The server may have committed before the response was lost. Re-scan
+        // the exact tagged object without undoing a valid verified publication.
+        if(!published.net&&published.http==200&&gate()){
+            auto check=wire("GET",files+"/"+id+"?fields="+escape(uploadProofFields),"",{});auto j=parse(check.body);auto p=get(j.get(),"appProperties");
+            if(!check.net&&check.http==200&&uploadMetadataProof(check,identity,"verified")==UploadProof::Rejected&&str(j.get(),"id")==id&&parentId(j.get())==dir&&cJSON_IsTrue(get(j.get(),"ownedByMe"))&&cJSON_IsFalse(get(j.get(),"trashed"))&&str(p,"nxcloudStatus")=="verified"&&str(p,"nxcloudDiagnostic")=="real-save-v2"&&str(p,"nxcloudMarker")==marker&&str(p,"nxcloudTitle")==hex64(row.key.title)&&str(p,"nxcloudProfile")==row.key.profile){
+                auto demoted=wire("PATCH",files+"/"+id+"?fields="+escape("id,appProperties"),"{\"appProperties\":"+props("staging")+"}",{"Content-Type: application/json"});logstep(demoted.net||demoted.http!=200?"Rejected object demotion not confirmed":"Rejected object demoted; prior kept");
             }
         }
+        logstep("Publication response uncertain; retain checkpoint for catalog reconciliation");
         return false;
     }
     Slots observed;DriveLayout postLayout;std::vector<LocatedArchive> selected;
@@ -347,7 +442,7 @@ static bool runBackup(const SaveRow&row){
         }
         else logstep("Cloud save verified; organization can be retried in manager");
     }
-    src.close();bool cleaned=remove(capture.c_str())==0&&(!mediaVerified||remove(download.c_str())==0)&&rmdir(work.c_str())==0;logstep(cleaned?"Stage cleanup PASS":"Staging cleanup incomplete; keep only this run");return true;
+    src.close();cleanupUploadStage(marker);return true;
 }
 #ifndef NX_WORKER
 static string pendingWork,pendingFile;static GameKey pendingKey;static StreamInfo pendingInfo;
@@ -369,7 +464,7 @@ static bool autoEnabled(const ManagerRow&r){return r.local&&r.autoSetting;}
 static bool toggleAuto(ManagerRow&r){
     if(!r.local||!hexOnly(r.row.key.profile,32)||!r.row.key.title)return false;
     string path=prefPath(r.row.key);
-    if(existsPath(path)){bool ok=remove(path.c_str())==0&&!existsPath(path);if(ok){r.autoSetting=false;retireQueued(r.row.key);ok=R_SUCCEEDED(fsdevCommitDevice("sdmc"));}return ok;}
+    if(existsPath(path)){bool ok=remove(path.c_str())==0&&!existsPath(path);if(ok){r.autoSetting=false;ok=(pathExists(manualPath(r.row.key))?eraseState(queuePath(r.row.key)):retireQueued(r.row.key))&&R_SUCCEEDED(fsdevCommitDevice("sdmc"));}return ok;}
     FILE*f=fopen(path.c_str(),"wb");if(!f)return false;
     bool ok=fwrite("NXAUTO1\n",1,8,f)==8&&fflush(f)==0;
     if(fclose(f))ok=false;
@@ -478,6 +573,16 @@ static void openTargets(bool another){
     pickingTarget=true;
 }
 using manager_ui::SaveCommand;
+static void resumeManualUpload(){
+    if(drive.token.empty()||pathExists(SIGNED_OUT)||!gate())return;
+    auto pending=pendingJobs(true);if(pending.empty())return;
+    auto it=std::find_if(items.begin(),items.end(),[&](const ManagerRow&r){return r.local&&std::any_of(pending.begin(),pending.end(),[&](const GameKey&k){return sameKey(r.row.key,k);});});
+    if(it==items.end()){status="Queued upload awaits its local save.";return;}
+    const GameKey key=it->row.key;
+    drainSelection();notify("Resuming queued upload...");bool ok=runBackup(it->row);busy.clear();
+    if(ok){retireQueued(key);invalidateSlot(key);refreshCatalog(false);status="Queued upload verified.";}else status="Queued upload retained; X to retry.";
+    notify(ok?"Queued upload verified":"Queued upload not complete");
+}
 static bool canAct(SaveCommand cmd,const ManagerRow&r){
     return manager_ui::available(cmd,r.state,!drive.token.empty(),r.local,!r.cloud.id.empty());
 }
@@ -509,7 +614,7 @@ static void drawManager(){
     ++uiRebuilds;drawnUi=liveUiState();
     root->clearViews();++artFrame;root->setBackgroundColor(p.bg);
     label(root,80,25,360,52,showSettings?"Settings":"Save Data Cloud",33,p.text);
-    label(root,445,28,425,46,showSettings?string("NXSaveRelay v0.19.2 · ")+nandName(activeNand):cursor<items.size()?hex64(items[cursor].row.key.title):"NXSaveRelay",18,p.muted);
+    label(root,445,28,425,46,showSettings?string("NXSaveRelay v0.19.3 · ")+nandName(activeNand):cursor<items.size()?hex64(items[cursor].row.key.title):"NXSaveRelay",18,p.muted);
     label(root,917,27,303,48,drive.token.empty()?"Drive disconnected":"Google Drive connected",20,drive.token.empty()?p.warn:p.accent);
     line(root,30,86,1220,p.border);
     if(!environmentValid){
@@ -593,7 +698,7 @@ static void drawManager(){
     }
     label(root,80,616,1130,30,footerStatus,17,p.muted);
     line(root,30,649,1220,p.border);
-    label(root,80,658,280,50,showSettings?string("NXSaveRelay v0.19.2 · ")+nandName(activeNand):items.empty()?"0 / 0":std::to_string(cursor+1)+" / "+std::to_string(items.size()),20,p.text);
+    label(root,80,658,280,50,showSettings?string("NXSaveRelay v0.19.3 · ")+nandName(activeNand):items.empty()?"0 / 0":std::to_string(cursor+1)+" / "+std::to_string(items.size()),20,p.text);
     if(showSettings){
         hint(root,780,662,"B","Back",116,p);hint(root,900,662,"X","Refresh",155,p);hint(root,1055,662,"A","Select",146,p);
     }else{
@@ -639,7 +744,7 @@ static void drawManager(){
     if(confirmBoot)modal(root,p,pathExists(workerBoot)?"Disable start with system?":"Start NXSaveRelay with system?",pathExists(workerBoot)?"The current worker keeps running until stopped.":"Shared SD setting; starts on either Atmosphere NAND.","Recovery: remove only this worker's boot2.flag in Hekate.","A Confirm     B Cancel");
     if(confirmOrganize)modal(root,p,"Organize cloud saves?","Title ID / Profile / Latest.bin + History","Keep Latest + 3 history. Older backups move to Drive Trash.","A Confirm     B Cancel");
     if(confirmSignOut)modal(root,p,"Sign out of Google Drive?","Cloud saves are unchanged.","The background service will stop.","A Confirm     B Cancel");
-    if(confirmUpload||confirmRestore)modal(root,p,confirmUpload?"Upload this save?":restoreTarget.missing?"Create and import save?":"Replace local save?",confirmRestore&&cursor<items.size()?string("Destination (")+nandName(activeNand)+"): "+items[cursor].row.label+" / "+restoreTarget.row.profileName:"Existing cloud backup is kept until verification.",confirmRestore?(restoreTarget.missing?"Create a new empty save area; no existing save overwritten.":"A verified rollback is saved before any live write."):"NXCloud verifies the uploaded archive before publishing Latest.",confirmRestore?"Hold ZL + ZR and press A     B Cancel":"A Confirm     B Cancel");
+    if(confirmUpload||confirmRestore)modal(root,p,confirmUpload?"Upload this save?":restoreTarget.missing?"Create and import save?":"Replace local save?",confirmRestore&&cursor<items.size()?string("Destination (")+nandName(activeNand)+"): "+items[cursor].row.label+" / "+restoreTarget.row.profileName:"Existing cloud backup is kept until verification.",confirmRestore?(restoreTarget.missing?"Create a new empty save area; no existing save overwritten.":"A verified rollback is saved before any live write."):"NXSaveRelay verifies the uploaded archive before publishing Latest.",confirmRestore?"Hold ZL + ZR and press A     B Cancel":"A Confirm     B Cancel");
     if(!busy.empty())modal(root,p,"Please wait",busy,"Keep NXSaveRelay open during this operation.","");
     if(drawnUi.toast){box(root,32,24,650,60,p.selected,8);label(root,50,24,610,60,toast,24,p.accent);}
     uiRunning=brls::Application::mainLoop();
@@ -707,7 +812,7 @@ int main(){using namespace nx;
     brls::Application::blockInputs(true); // Preserve the tested raw controller safety gates.
     uiRunning=true;
     PadState pad;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);
-    if(environmentValid){mkdir(ROOT,0700);diagnosticsDisplay=diagnosticsEnabled();waitingLock=!appLock.acquire(true);logstep(string("NXSaveRelay standalone 0.19.2 Borealis split view start; NAND=")+nandName(activeNand));logstep(brls::Application::getFont(brls::FONT_REGULAR)>=0?"PASS Borealis system font loaded":"Borealis font unavailable");memoryReport("Manager startup");if(!waitingLock&&automaticLogin()){status=refreshCatalog()?"Library loaded.":"Cloud or comparison unavailable; X retry.";}else status="L to link Google.";busy.clear();}
+    if(environmentValid){mkdir(ROOT,0700);diagnosticsDisplay=diagnosticsEnabled();waitingLock=!appLock.acquire(true);logstep(string("NXSaveRelay standalone 0.19.3 Borealis split view start; NAND=")+nandName(activeNand));logstep(brls::Application::getFont(brls::FONT_REGULAR)>=0?"PASS Borealis system font loaded":"Borealis font unavailable");memoryReport("Manager startup");if(!waitingLock&&automaticLogin()){if(refreshCatalog()){status="Library loaded.";resumeManualUpload();}else status="Cloud or comparison unavailable; X retry.";}else status="L to link Google.";busy.clear();}
     else status="Unsupported firmware or Atmosphere; no save operations.";
     drawManager();uint64_t nowDraw=seconds();bool wasFocused=appletGetFocusState()==AppletFocusState_InFocus;
     while(uiRunning){
@@ -729,7 +834,7 @@ int main(){using namespace nx;
         if(k&HidNpadButton_StickR){
             bool was=diagnosticsEnabled();bool ok=toggleDiagnostics();diagnosticsDisplay=diagnosticsEnabled();
             status=ok?(was?"Diagnostics disabled; previous logs retained.":"Diagnostics enabled for manager and background worker."):"Could not change diagnostics setting.";
-            if(ok&&!was){logstep(string("Diagnostics explicitly enabled, NXSaveRelay 0.19.2; NAND=")+nandName(activeNand));memoryReport("Manager");}
+            if(ok&&!was){logstep(string("Diagnostics explicitly enabled, NXSaveRelay 0.19.3; NAND=")+nandName(activeNand));memoryReport("Manager");}
             drawManager();continue;
         }
         if(waitingLock){
@@ -740,7 +845,7 @@ int main(){using namespace nx;
                 }else status="Worker stop requested; pending job retained.";
                 drawManager();
             }
-            if(appLock.acquire(true)){waitingLock=false;status=automaticLogin()?(refreshCatalog()?"Library loaded.":"Cloud unavailable."):"L to link Google.";busy.clear();drawManager();}
+            if(appLock.acquire(true)){waitingLock=false;if(automaticLogin()&&refreshCatalog()){status="Library loaded.";resumeManualUpload();}else status="Cloud unavailable; L reconnect.";busy.clear();drawManager();}
             if(uiRunning)uiRunning=brls::Application::mainLoop();
             svcSleepThread(250000000);continue;
         }
@@ -776,7 +881,7 @@ int main(){using namespace nx;
             if(k&HidNpadButton_B){confirmUpload=confirmRestore=false;clearPending(true);status="Canceled.";}
             else if(cursor<items.size()&&(k&HidNpadButton_A)){
                 auto&r=items[cursor];
-                if(confirmUpload){confirmUpload=false;notify("Uploading save...");bool ok=runBackup(r.row);busy.clear();status=ok?"Cloud backup verified.":"Upload incomplete; previous cloud backup kept.";notify(ok?"Upload complete":"Upload failed");if(ok){retireQueued(r.row.key);invalidateSlot(r.row.key);refreshCatalog(false);}}
+                if(confirmUpload){confirmUpload=false;if(!gate()||!durableFlag(manualPath(r.row.key))){status="Could not durably queue upload; no transfer.";}else{notify("Uploading save...");bool ok=runBackup(r.row,true);busy.clear();status=ok?"Cloud backup verified.":"Upload interrupted; queued for retry.";notify(ok?"Upload complete":"Upload interrupted; queued");if(ok){retireQueued(r.row.key);invalidateSlot(r.row.key);refreshCatalog(false);}}}
                 else if((padGetButtons(&pad)&(HidNpadButton_ZL|HidNpadButton_ZR))==(HidNpadButton_ZL|HidNpadButton_ZR)){
                     confirmRestore=false;notify("Restoring save...");FileArchive target;auto result=StreamRestoreResult::Rejected;if(sameKey(restoreTarget.row.key,pendingKey)&&gate()&&fenceRestore(restoreTarget.row.key)&&target.open(pendingFile))result=(restoreTarget.missing||emptySave(restoreTarget.row))?createAndRestore(restoreTarget.row,target,pendingInfo):restoreActual(restoreTarget.row,pendingWork,target,pendingInfo);target.close();busy.clear();bool ok=result==StreamRestoreResult::Restored||result==StreamRestoreResult::NoChange;
                     status=ok?"Save verified.":result==StreamRestoreResult::Uncertain?"Keep game closed; rollback retained.":result==StreamRestoreResult::RolledBack?"Restore failed; original rollback verified.":"Restore blocked before write.";
@@ -794,11 +899,11 @@ int main(){using namespace nx;
                 if(select)invokeSaveAction(static_cast<SaveCommand>(choice));
             }
         }else if(k&HidNpadButton_B){showSettings=!showSettings;}
-        else if(k&HidNpadButton_L){if(drive.token.empty()){if(automaticLogin()){refreshCatalog();status="Signed in.";}else if(config()&&network()&&drive.begin()){linking=true;deadline=seconds()+drive.ttl;nextPoll=seconds()+drive.interval+1;status="Awaiting authorization.";}else status="Unable to link Google; check client and Wi-Fi.";busy.clear();}else {drainSelection();confirmSignOut=true;}}
+        else if(k&HidNpadButton_L){if(drive.token.empty()){if(automaticLogin()){if(refreshCatalog()){status="Signed in.";resumeManualUpload();}else status="Cloud unavailable.";}else if(config()&&network()&&drive.begin()){linking=true;deadline=seconds()+drive.ttl;nextPoll=seconds()+drive.interval+1;status="Awaiting authorization.";}else status="Unable to link Google; check client and Wi-Fi.";busy.clear();}else {drainSelection();confirmSignOut=true;}}
         else if(k&HidNpadButton_Minus){drainSelection();bool was=workerRunning();status=toggleWorker()?(was?"Background stopped; auto-start disabled.":"Background service launched; exit to enable auto upload."):"Worker unavailable or launch failed.";}
         else if((k&HidNpadButton_ZR)&&!drive.token.empty()){drainSelection();confirmBoot=true;}
         else if(showSettings&&(k&HidNpadButton_Right)&&!drive.token.empty()){drainSelection();confirmOrganize=true;}
-        else if(k&HidNpadButton_X){if(!drive.token.empty())status=refreshCatalog()?"Library refreshed.":"Library unavailable; no changes.";}
+        else if(k&HidNpadButton_X){if(!drive.token.empty()){if(refreshCatalog()){status="Library refreshed.";resumeManualUpload();}else status="Library unavailable; no changes.";}}
         else if(!showSettings&&!items.empty()&&cursor<items.size()){
             if(k&(HidNpadButton_Up|HidNpadButton_Down)){
                 cursor=nxui::menuMove(cursor,items.size(),(k&HidNpadButton_Down)!=0);status="Selected save.";

@@ -1,4 +1,6 @@
-#include "upload_proof.hpp"
+#include "upload_checkpoint.hpp"
+#include "job_identity.hpp"
+#include "vault.hpp"
 #include <cassert>
 #include <iostream>
 namespace nx {
@@ -30,5 +32,23 @@ int main(){using namespace nx;const string hash(64,'a');
  gets=pauses=0;assert(verifyUploaded(id,[&](const string&){++gets;return object(string(64,'B'));},[&]{++pauses;})==UploadProof::Rejected&&gets==1&&pauses==0);
  gets=pauses=0;assert(verifyUploaded(id,[&](const string&){return ++gets==2?object(hash):object("");},[&]{++pauses;})==UploadProof::Match&&gets==2&&pauses==1);
  assert(publishProofAccepted(UploadProof::Match,false));assert(!publishProofAccepted(UploadProof::ChecksumUnavailable,false));assert(publishProofAccepted(UploadProof::ChecksumUnavailable,true));assert(!publishProofAccepted(UploadProof::Rejected,true));
- std::cout<<"PASS Drive metadata exact SHA256 full archive, size, identity and status; malformed/mismatch never media fallback; absent checksum retries bounded; no normal media download; publish requires proof\n";
+ UploadCheckpoint original{id,"PREVIOUS"},decoded;auto encoded=encodeCheckpoint(original);
+ assert(!encoded.empty()&&decodeCheckpoint(encoded,id.key,decoded)&&encodeCheckpoint(decoded)==encoded);
+ assert(!decodeCheckpoint(encoded,{id.key.title,string(32,'B')},decoded)&&!decodeCheckpoint(encoded.substr(0,encoded.size()-1),id.key,decoded));
+ auto corrupt=original;corrupt.identity.id="../OTHER";assert(encodeCheckpoint(corrupt).empty());
+ StreamInfo local;local.marker=strtoull(id.marker.c_str(),nullptr,16);local.archive=id.bytes;local.fullDigest=id.digest;
+ assert(checkpointMatches(original,local));local.fullDigest=string(64,'B');assert(!checkpointMatches(original,local));
+ Wire missing;missing.http=404;assert(recoverUploaded(missing,id)==RecoveryState::Missing);missing.net=28;assert(recoverUploaded(missing,id)==RecoveryState::Blocked);
+ assert(recoverUploaded(object(hash),id)==RecoveryState::Uploaded&&recoverUploaded(object(""),id)==RecoveryState::Uploaded);
+ assert(recoverUploaded(object(hash,"verified"),id)==RecoveryState::Published);
+ assert(recoverUploaded(object(string(64,'B')),id)==RecoveryState::Blocked);
+ GameKey queued{};string stem=hex64(id.key.title)+"-"+id.key.profile;
+ assert(parseJob("job-"+stem+".pending",queued)&&sameKey(queued,id.key));
+ assert(parseManual("manual-"+stem+".pending",queued)&&sameKey(queued,id.key));
+ for(auto suffix:{".json",".json.tmp",".session",".session.tmp"})assert(parseCheckpoint("upload-"+stem+suffix,queued)&&sameKey(queued,id.key));
+ assert(!parseCheckpoint("upload-"+stem+".bak",queued)&&!parseManual("manual-"+stem+".tmp",queued));
+ const string uri=upload+"?uploadType=resumable&upload_id=TEST",key(64,'A'),context="checkpoint-A",salt(16,'S'),nonce(12,'N');string reopened;
+ auto sealed=sealVault(key,context,uri,salt,nonce);assert(!sealed.empty()&&sealed.find(uri)==string::npos&&openVault(key,context,sealed,reopened)&&reopened==uri&&safeSession(reopened));
+ assert(!openVault(key,"checkpoint-B",sealed,reopened));sealed.back()^=1;assert(!openVault(key,context,sealed,reopened));
+ std::cout<<"PASS Drive metadata exact SHA256 full archive, size, identity and status; malformed/mismatch never media fallback; absent checksum retries bounded; no normal media download; publish requires proof; durable checkpoint rejects wrong identity and reconciles missing/staged/published/network failure\n";
 }

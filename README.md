@@ -2,7 +2,7 @@
 
 **Cloud save backup and restore for Nintendo Switch homebrew.**
 
-NXSaveRelay 0.19.2 (formerly NXCloud) is a standalone save manager for Atmosphère **sysMMC and emuMMC**,
+NXSaveRelay 0.19.3 (formerly NXCloud) is a standalone save manager for Atmosphère **sysMMC and emuMMC**,
 with a Borealis/Deko3D interface and a lightweight background sysmodule.
 It stores portable save archives in your own Google Drive. No hosted
 NXSaveRelay server, Nintendo Switch Online subscription or OpenPak account
@@ -44,6 +44,28 @@ is required. It does not patch the native Horizon Cloud Save interface.
   Older eligible verified history is moved to Drive Trash, not permanently
   deleted by NXSaveRelay. Drive's own Trash retention rules apply.
 - Opt-in diagnostic logging, disabled by default.
+
+### Interrupted uploads and recovery
+
+- An opted-in game session is recorded on SD as soon as the background
+  worker observes it, before the game closes. After two idle samples, or
+  after a reboot with the worker running, the pending job checks the latest
+  committed local save. A manual upload also records a durable intent first;
+  the worker retries it, or the Manager retries on next open / X refresh.
+- A checkpoint stores the exact title/profile, Drive file and parent IDs,
+  prior verified slot, archive size and SHA-256 before transfer. The resumable
+  URI is sealed with the existing account key and bound to that checkpoint.
+  Recovery queries Drive for the accepted range; an expired/missing session
+  restarts safely. A completed staging file is verified without re-uploading.
+- A lost publication response is reconciled against the verified catalog.
+  The prior backup is not removed until the new object has been verified.
+  If the local save changes, recapture; if the remote current slot changes,
+  stop and require explicit upload confirmation. Restore and sign-out
+  invalidate the associated pending jobs and checkpoints.
+- Retry uses bounded timeouts and backoff; sleep/airplane mode do not count
+  as game closure. There is no unsaved-RAM recovery or guarantee against SD
+  corruption, an unobserved game session, revoked OAuth or a disabled worker.
+  The sealed resumable URI and account key are sensitive; do not share them.
 
 ### Drive organization
 
@@ -289,7 +311,7 @@ OAuth client JSON, session files, SD backups or raw save archives.
 
 ## Project status and credits
 
-0.19.2 renames the project to NXSaveRelay without changing the save or
+0.19.3 adds interruption recovery; 0.19.2 renamed the project to NXSaveRelay without changing the save or
 account formats. 0.19.1 was a beta compatibility and full-RAM update. On emuMMC, 0.19.0 passed startup, sign-in and the library catalog; its full-RAM checksum guard needed a correction. 0.19.1 permits the foreground Manager’s own verified application PID and continues to block unrelated running applications and failed PM queries. The worker suppresses known Manager PID exits. The 0.19.1 Full RAM console comparison passed: all three cloud-backed local saves synchronized without downloading archives, and the background worker started without creating spurious queued jobs. Support for
 other cloud providers is a possible future direction, not an implemented
 feature.

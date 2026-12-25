@@ -86,3 +86,17 @@ renamed build is still pending.
 48662b05d2918323c28db2dca0078621647e76792bba5c36f1a0e390b8c5f841  sd/switch/NXSaveRelay/NXSaveRelay.nro
 0f123998406612d8b78f9ca35ace80a43faa3e5116b839c301e7b1c87e5ad384  sd/atmosphere/contents/420000004E584357/exefs.nsp
 ```
+
+## 0.19.3 — interruption recovery candidate
+
+All 21 host suites passed. Recovery cases include a lost chunk response,
+restart with a partially accepted range, completed or expired resumable
+session, matching/missing/mismatching Drive metadata, checkpoint identity
+and local content mismatch, and sealed URI context/tamper rejection.
+Manager and 6 MiB worker cross-build passed. Physical console recovery and
+peak memory measurements remain pending; no game save was modified by tests.
+
+```text
+bd4f589a1907ae8b983ab4bf7b5eb8c69e61983b1178ad519b45597cf2c201bd  sd/switch/NXSaveRelay/NXSaveRelay.nro
+504637635e6141d1dcd5898cd0409ede584a11230f311f4db62bf6639cb854f5  sd/atmosphere/contents/420000004E584357/exefs.nsp
+```

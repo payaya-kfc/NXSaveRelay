@@ -16,5 +16,5 @@ file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/vendor/borealis/resources/i18n" "${CMAKE_
 file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/vendor/borealis/resources/img/sys" DESTINATION "${ROMFS}/img")
 gen_dksh("${ROMFS}/shaders")
 add_custom_target(NXSaveRelay.nro DEPENDS NXSaveRelay
- COMMAND "$ENV{DEVKITPRO}/tools/bin/nacptool" --create "NXSaveRelay" "NXSaveRelay" "0.19.2" "${CMAKE_CURRENT_BINARY_DIR}/NXSaveRelay.nacp"
+ COMMAND "$ENV{DEVKITPRO}/tools/bin/nacptool" --create "NXSaveRelay" "NXSaveRelay" "0.19.3" "${CMAKE_CURRENT_BINARY_DIR}/NXSaveRelay.nacp"
  COMMAND "$ENV{DEVKITPRO}/tools/bin/elf2nro" "$<TARGET_FILE:NXSaveRelay>" "${CMAKE_CURRENT_SOURCE_DIR}/sd/switch/NXSaveRelay/NXSaveRelay.nro" "--icon=${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg" "--nacp=${CMAKE_CURRENT_BINARY_DIR}/NXSaveRelay.nacp" "--romfsdir=${ROMFS}")

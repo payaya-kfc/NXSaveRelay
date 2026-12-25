@@ -24,3 +24,11 @@
 *.zip
 *.xci
 *.keys
+
+# Durable upload recovery state; never commit a resumable URI or personal slot ID.
+**/upload-*.json
+**/upload-*.json.tmp
+**/upload-*.session
+**/upload-*.session.tmp
+**/job-*.pending
+**/manual-*.pending

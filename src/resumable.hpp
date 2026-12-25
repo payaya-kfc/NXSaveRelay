@@ -19,9 +19,10 @@ struct Wire{long http=0;int net=0;string body,location,range;};
 // Request callback accepts the unique upload URL, full bounded chunk and precise range.
 // No assumption about how many bytes were accepted; query on interruption. No infinite retry.
 template<class Source,class Request>
-bool sendChunks(const Source&src,const string&session,const string&expectedId,Request request){
+bool sendChunks(const Source&src,const string&session,const string&expectedId,Request request,bool resume=false,bool* expired=nullptr){
+    if(expired)*expired=false;
     if(!safeSession(session)||!safeid(expectedId)||!src.total)return false;
-    uint64_t off=0;unsigned retries=0,steps=0;bool query=false;
+    uint64_t off=0;unsigned retries=0,steps=0;bool query=resume;
     while(++steps<512){
         uint64_t sentEnd=off;string data,range;
         if(query)range="bytes */"+std::to_string(src.total);
@@ -29,7 +30,7 @@ bool sendChunks(const Source&src,const string&session,const string&expectedId,Re
         auto r=request(session,data,range);clear(data);
         if(r.net||r.http>=500||r.http==429){if(++retries>3)return false;query=true;continue;}
         if(r.http==200||r.http==201){auto j=parse(r.body);return (query||sentEnd==src.total)&&str(j.get(),"id")==expectedId;}
-        if(r.http!=308)return false;
+        if(r.http!=308){if(expired&&(r.http==404||r.http==410))*expired=true;return false;}
         uint64_t next=0;if(!resumeOffset(r.range,src.total,next)||next<off||(!query&&next>sentEnd)||next==src.total)return false;
         if(next==off){if(++retries>3)return false;}else retries=0;
         off=next;query=false;

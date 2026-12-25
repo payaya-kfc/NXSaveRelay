@@ -88,7 +88,7 @@ static bool processOne(){
     // stuck service cannot prevent the manager from opening.
     if(!network()){disconnectNetwork();return false;}
     OperationLock lock;if(!lock.acquire(true)){disconnectNetwork();return true;}
-    auto key=jobs.front();if(!pathExists(prefPath(key))){disconnectNetwork();return retireQueued(key);}
+    static size_t nextJob=0;auto key=jobs[nextJob++%jobs.size()];if(!pathExists(prefPath(key))&&!pathExists(manualPath(key))){disconnectNetwork();return retireQueued(key);}
     std::vector<SaveRow>rows;if(!workerRows(key.title,rows)){disconnectNetwork();return false;}auto row=std::find_if(rows.begin(),rows.end(),[&](auto&r){return sameKey(r.key,key);});
     if(row==rows.end()){logstep("Queued save missing; no upload");disconnectNetwork();return retireQueued(key);}
     if(!gate()||pathExists(SIGNED_OUT)){disconnectNetwork();return false;}
@@ -117,19 +117,22 @@ int main(){
     GameProcess initial;auto state=pollPM(initial);std::vector<SaveRow>preflight;
     if(state==nx::ProcessState::Unknown||!workerRows(0,preflight)){logstep("Worker preflight failed; no queue activity");return 0;}
     if(!durableFlag(workerReady))return 0;
-    logstep(string("READY NXSaveRelay worker 0.19.2 heap6 post-boot; NAND=")+nandName(activeNand)+"; no OLSC, no live writes");logstep(timeReady?"Time service ready":"Time service unavailable");memoryReport("Idle");
+    logstep(string("READY NXSaveRelay worker 0.19.3 heap6 post-boot; NAND=")+nandName(activeNand)+"; no OLSC, no live writes");logstep(timeReady?"Time service ready":"Time service unavailable");memoryReport("Idle");
     CloseDetector detector;GameProcess observed{};uint64_t observedEpoch=0;bool knownEpoch=false;if(state==nx::ProcessState::Running){detector.observe(state,initial);observed=initial;knownEpoch=fenceEpoch(nullptr,observedEpoch);}
-    uint64_t retryAt=0;unsigned failures=0;
+    uint64_t retryAt=0;unsigned failures=0,idleSamples=0;bool intentRecorded=false;
     while(pathExists(workerEnabled)&&!pathExists(SIGNED_OUT)){
         GameProcess p;auto sample=pollPM(p);auto closed=detector.observe(sample,p);
-        if(closed.pid&&knownEpoch&&observed.pid==closed.pid){logstep("Confirmed game exit title="+hex64(closed.title));if(!recordClose(closed.title,observedEpoch))logstep("Durable close event write failed");observed={};knownEpoch=false;}
+        if(closed.pid&&knownEpoch&&observed.pid==closed.pid){logstep("Confirmed game exit title="+hex64(closed.title));if(!recordClose(closed.title,observedEpoch))logstep("Durable close event write failed");observed={};knownEpoch=false;intentRecorded=false;}
         if((sample==nx::ProcessState::Running||sample==nx::ProcessState::Manager)&&p.pid!=observed.pid){
             if(observed.pid&&knownEpoch){u64 oldTitle=0;auto rc=pminfoInitialize();if(R_SUCCEEDED(rc)){rc=pminfoGetProgramId(&oldTitle,observed.pid);pminfoExit();}if(rc==MAKERESULT(15,1)){logstep("Application switched; confirmed previous PID exited");recordClose(observed.title,observedEpoch);}}
-            if(sample==nx::ProcessState::Running){observed=p;knownEpoch=fenceEpoch(nullptr,observedEpoch);}
-            else{observed={};knownEpoch=false;}
-        }else if(sample==nx::ProcessState::Unknown||sample==nx::ProcessState::Manager){observed={};knownEpoch=false;}
+            if(sample==nx::ProcessState::Running){observed=p;knownEpoch=fenceEpoch(nullptr,observedEpoch);intentRecorded=false;}
+            else{observed={};knownEpoch=false;intentRecorded=false;}
+        }else if(sample==nx::ProcessState::Unknown||sample==nx::ProcessState::Manager){observed={};knownEpoch=false;intentRecorded=false;}
+        // Journal the opt-in game while it is alive, not just after a clean exit.
+        if(sample==nx::ProcessState::Running&&knownEpoch&&!intentRecorded){bool enabled=hasAutoTitle(observed.title);intentRecorded=!enabled||recordClose(observed.title,observedEpoch);if(enabled&&intentRecorded)logstep("PASS durable game-session intent");}
+        idleSamples=sample==nx::ProcessState::Idle?std::min(idleSamples+1,2u):0;
         uint64_t now=seconds();
-        if(sample==nx::ProcessState::Idle&&now>=retryAt){
+        if(idleSamples>=2&&now>=retryAt){
             if(convertEvents()&&processOne()){failures=0;retryAt=now+5;}else{failures=std::min(failures+1,5u);retryAt=now+std::min(600u,15u<<failures);}
         }
         svcSleepThread(1000000000LL);
