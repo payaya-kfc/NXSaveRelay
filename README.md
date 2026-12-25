@@ -8,10 +8,12 @@ It stores portable save archives in your own Google Drive. No hosted
 NXCloud server, Nintendo Switch Online subscription or OpenPak account
 is required. It does not patch the native Horizon Cloud Save interface.
 
-> **Beta software.** Tested on Horizon OS 23.0.1 / Atmosphère 1.12.3
-> on an emuMMC console. Other firmware versions and games are not
-> guaranteed. Back up important saves independently before testing.
-> Do not use this on sysMMC.
+> **Beta software — firmware 23.0 or newer and Atmosphère 1.12.3 required.**
+> NXCloud 0.18.0 currently accepts **Horizon OS 23.0.1 only**, as both the
+> Manager and worker enforce an exact firmware check. Other 23.x or
+> newer versions must be validated before the guard is extended.
+> emuMMC only; do not use on sysMMC. Back up important saves independently
+> before testing. Compatibility with all games is not guaranteed.
 
 ## Features
 
@@ -259,8 +261,10 @@ OAuth client JSON, session files, SD backups or raw save archives.
 other cloud providers is a possible future direction, not an implemented
 feature.
 
-NXCloud-specific source is published for review and personal self-builds;
-no broader open-source redistribution license has been selected yet.
+NXCloud's original source is released under the [MIT License](LICENSE).
+You may use, modify, redistribute, and build entirely new applications from
+it, including commercial derivatives, provided the copyright and license
+notice are preserved in copies or substantial portions of the code.
 Third-party code and assets retain their original licenses. See
 [third-party notices](docs/THIRD-PARTY.md) and licenses/.
 
