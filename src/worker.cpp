@@ -43,9 +43,13 @@ static void disconnectNetwork(){
     drive.logout();clear(drive.secret);expiry=0;
     if(online){curl_global_cleanup();online=false;}if(workerSsl){sslExit();workerSsl=false;}if(nifm){nifmExit();nifm=false;}if(sockets){socketExit();sockets=false;}
 }
+static ManagerPidFilter managerPid;
 static ProcessState pollPM(GameProcess&proc){
     proc={};u64 pid=0,title=0;auto rc=pmdmntInitialize();if(R_FAILED(rc))return ProcessState::Unknown;
-    rc=pmdmntGetApplicationProcessId(&pid);pmdmntExit();if(rc==MAKERESULT(15,1))return ProcessState::Idle;if(R_FAILED(rc)||!pid)return ProcessState::Unknown;
+    rc=pmdmntGetApplicationProcessId(&pid);pmdmntExit();if(rc==MAKERESULT(15,1)){managerPid.idle();return ProcessState::Idle;}if(R_FAILED(rc)||!pid)return ProcessState::Unknown;
+    // Keep suppressing an observed Manager PID after its lock is released,
+    // until the application process actually changes or exits.
+    if(managerPid.suppress(pid,readLockOwner(string(stateRoot())+"/operation.lock/owner"))){proc={pid,0};return ProcessState::Manager;}
     rc=pminfoInitialize();if(R_FAILED(rc))return ProcessState::Unknown;rc=pminfoGetProgramId(&title,pid);pminfoExit();
     if(R_FAILED(rc)||!title)return ProcessState::Unknown;
     proc={pid,title};return ProcessState::Running;
@@ -113,16 +117,17 @@ int main(){
     GameProcess initial;auto state=pollPM(initial);std::vector<SaveRow>preflight;
     if(state==nx::ProcessState::Unknown||!workerRows(0,preflight)){logstep("Worker preflight failed; no queue activity");return 0;}
     if(!durableFlag(workerReady))return 0;
-    logstep(string("READY NXCloud worker 0.19.0 heap6 post-boot; NAND=")+nandName(activeNand)+"; no OLSC, no live writes");logstep(timeReady?"Time service ready":"Time service unavailable");memoryReport("Idle");
+    logstep(string("READY NXCloud worker 0.19.1 heap6 post-boot; NAND=")+nandName(activeNand)+"; no OLSC, no live writes");logstep(timeReady?"Time service ready":"Time service unavailable");memoryReport("Idle");
     CloseDetector detector;GameProcess observed{};uint64_t observedEpoch=0;bool knownEpoch=false;if(state==nx::ProcessState::Running){detector.observe(state,initial);observed=initial;knownEpoch=fenceEpoch(nullptr,observedEpoch);}
     uint64_t retryAt=0;unsigned failures=0;
     while(pathExists(workerEnabled)&&!pathExists(SIGNED_OUT)){
         GameProcess p;auto sample=pollPM(p);auto closed=detector.observe(sample,p);
         if(closed.pid&&knownEpoch&&observed.pid==closed.pid){logstep("Confirmed game exit title="+hex64(closed.title));if(!recordClose(closed.title,observedEpoch))logstep("Durable close event write failed");observed={};knownEpoch=false;}
-        if(sample==nx::ProcessState::Running&&p.pid!=observed.pid){
+        if((sample==nx::ProcessState::Running||sample==nx::ProcessState::Manager)&&p.pid!=observed.pid){
             if(observed.pid&&knownEpoch){u64 oldTitle=0;auto rc=pminfoInitialize();if(R_SUCCEEDED(rc)){rc=pminfoGetProgramId(&oldTitle,observed.pid);pminfoExit();}if(rc==MAKERESULT(15,1)){logstep("Application switched; confirmed previous PID exited");recordClose(observed.title,observedEpoch);}}
-            observed=p;knownEpoch=fenceEpoch(nullptr,observedEpoch);
-        }else if(sample==nx::ProcessState::Unknown){observed={};knownEpoch=false;}
+            if(sample==nx::ProcessState::Running){observed=p;knownEpoch=fenceEpoch(nullptr,observedEpoch);}
+            else{observed={};knownEpoch=false;}
+        }else if(sample==nx::ProcessState::Unknown||sample==nx::ProcessState::Manager){observed={};knownEpoch=false;}
         uint64_t now=seconds();
         if(sample==nx::ProcessState::Idle&&now>=retryAt){
             if(convertEvents()&&processOne()){failures=0;retryAt=now+5;}else{failures=std::min(failures+1,5u);retryAt=now+std::min(600u,15u<<failures);}

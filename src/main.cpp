@@ -6,6 +6,7 @@
 #include <malloc.h>
 #include "diagnostics.hpp"
 #include "batch_check.hpp"
+#include "auto_policy.hpp"
 #include "panel_adapter.hpp"
 #include "resumable.hpp"
 #include "save_stream.hpp"
@@ -114,7 +115,7 @@ Response transport(const string&m,const string&u,const string&t,const string&bod
     curl_slist*h=nullptr;auto add=[&](const string&v){auto*p=curl_slist_append(h,v.c_str());if(p)h=p;else r.net=CURLE_OUT_OF_MEMORY;};
     add("Expect:");add("Cache-Control: no-cache");if(!token.empty())add("Authorization: Bearer "+token);if(!t.empty())add("Content-Type: "+t);
 #define OPT(k,v) do{if(!r.net)r.net=curl_easy_setopt(c,CURLOPT_##k,v);}while(0)
-    OPT(URL,u.c_str());OPT(SSL_VERIFYPEER,1L);OPT(SSL_VERIFYHOST,2L);OPT(FOLLOWLOCATION,0L);OPT(PROTOCOLS,(long)CURLPROTO_HTTPS);OPT(NOSIGNAL,1L);OPT(TIMEOUT,20L);OPT(CONNECTTIMEOUT,8L);OPT(USERAGENT,"NXCloudManager/0.19.0");
+    OPT(URL,u.c_str());OPT(SSL_VERIFYPEER,1L);OPT(SSL_VERIFYHOST,2L);OPT(FOLLOWLOCATION,0L);OPT(PROTOCOLS,(long)CURLPROTO_HTTPS);OPT(NOSIGNAL,1L);OPT(TIMEOUT,20L);OPT(CONNECTTIMEOUT,8L);OPT(USERAGENT,"NXCloudManager/0.19.1");
     Collector ctx{&r.data,(m=="GET"&&u.size()>=10&&u.substr(u.size()-10)=="?alt=media")?realMax:size_t(131072)};
     OPT(WRITEFUNCTION,collect);OPT(WRITEDATA,&ctx);OPT(HTTPHEADER,h);
     if(m!="GET"){OPT(POSTFIELDS,body.data());OPT(POSTFIELDSIZE,(long)body.size());if(m=="POST"){OPT(POST,1L);}else{OPT(CUSTOMREQUEST,m.c_str());}}
@@ -184,6 +185,17 @@ static Wire wire(const string&method,const string&url,const string&body,const st
 #undef OPT
     if(!r.net){r.net=curl_easy_perform(c);}curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&r.http);curl_easy_cleanup(c);curl_slist_free_all(h);return r;
 }
+static ApplicationAccess currentApplicationAccess(){
+    if(R_FAILED(pmdmntInitialize()))return ApplicationAccess::Blocked;
+    u64 pid=0,self=0;auto rc=pmdmntGetApplicationProcessId(&pid);pmdmntExit();
+    bool override=false,selfOk=false;
+#ifndef NX_WORKER
+    // Full-RAM title override hosts NXCloud itself, not the original game.
+    override=appletGetAppletType()==AppletType_Application;
+    if(override&&R_SUCCEEDED(rc)&&pid)selfOk=R_SUCCEEDED(svcGetProcessId(&self,CUR_PROCESS_HANDLE));
+#endif
+    return applicationAccess(rc==MAKERESULT(15,1),R_SUCCEEDED(rc),pid,override,selfOk,self);
+}
 bool gate(){
     if(!supportedEnvironment())return false;
 #ifdef NX_WORKER
@@ -191,7 +203,9 @@ bool gate(){
 #else
     if(appletGetFocusState()!=AppletFocusState_InFocus)return false;
 #endif
-    Result rc=pmdmntInitialize();if(R_FAILED(rc))return false;u64 pid=0;rc=pmdmntGetApplicationProcessId(&pid);pmdmntExit();bool closed=rc==MAKERESULT(15,1);logstep(closed?"PASS no application process running":"Gate blocked PM rc="+std::to_string(rc));return closed;
+    auto access=currentApplicationAccess();
+    logstep(access==ApplicationAccess::Idle?"PASS no application process running":access==ApplicationAccess::Self?"PASS NXCloud owns full-RAM application PID":"Gate blocked: unrelated application or PM query unavailable");
+    return access!=ApplicationAccess::Blocked;
 }
 static Wire layoutRequest(const string&method,const string&url,const string&body){
     if(!gate()||drive.token.empty()||seconds()>=expiry){Wire blocked;blocked.net=CURLE_ABORTED_BY_CALLBACK;return blocked;}
@@ -397,11 +411,12 @@ static uint64_t jobTicket=0;static size_t jobCursor=0;static SaveRow jobRow{};st
 static SaveState jobResult=SaveState::Unknown;
 static bool canceled(){return checkCanceled.load(std::memory_order_acquire);}
 static bool noApplicationForCheck(){
-    Result rc=pmdmntInitialize();if(R_FAILED(rc))return false;u64 pid=0;rc=pmdmntGetApplicationProcessId(&pid);pmdmntExit();return rc==MAKERESULT(15,1);
+    return supportedEnvironment()&&appletGetFocusState()==AppletFocusState_InFocus&&currentApplicationAccess()!=ApplicationAccess::Blocked;
 }
 static void checksumEntry(void*){
     SaveState result=SaveState::Unknown;StreamInfo local;
     uint64_t marker=strtoull(jobCloud.marker.c_str(),nullptr,16);
+    if(!canceled()&&!noApplicationForCheck())logstep("Metadata check blocked: unrelated application or PM query unavailable");
     if(!canceled()&&marker&&noApplicationForCheck()&&emptySave(jobRow)&&!canceled()&&noApplicationForCheck()){result=SaveState::EmptyLocal;logstep("PASS empty local save: restore only");}
     else if(!canceled()&&marker&&noApplicationForCheck()&&captureStream(jobRow,marker,"",local,false,canceled)&&!canceled()&&noApplicationForCheck()){
         result=metadataState(jobCloud,local);
@@ -494,7 +509,7 @@ static void drawManager(){
     ++uiRebuilds;drawnUi=liveUiState();
     root->clearViews();++artFrame;root->setBackgroundColor(p.bg);
     label(root,80,25,360,52,showSettings?"Settings":"Save Data Cloud",33,p.text);
-    label(root,445,28,425,46,showSettings?string("NXCloud v0.19.0 · ")+nandName(activeNand):cursor<items.size()?hex64(items[cursor].row.key.title):"NXCloud",18,p.muted);
+    label(root,445,28,425,46,showSettings?string("NXCloud v0.19.1 · ")+nandName(activeNand):cursor<items.size()?hex64(items[cursor].row.key.title):"NXCloud",18,p.muted);
     label(root,917,27,303,48,drive.token.empty()?"Drive disconnected":"Google Drive connected",20,drive.token.empty()?p.warn:p.accent);
     line(root,30,86,1220,p.border);
     if(!environmentValid){
@@ -578,7 +593,7 @@ static void drawManager(){
     }
     label(root,80,616,1130,30,footerStatus,17,p.muted);
     line(root,30,649,1220,p.border);
-    label(root,80,658,280,50,showSettings?string("NXCloud v0.19.0 · ")+nandName(activeNand):items.empty()?"0 / 0":std::to_string(cursor+1)+" / "+std::to_string(items.size()),20,p.text);
+    label(root,80,658,280,50,showSettings?string("NXCloud v0.19.1 · ")+nandName(activeNand):items.empty()?"0 / 0":std::to_string(cursor+1)+" / "+std::to_string(items.size()),20,p.text);
     if(showSettings){
         hint(root,780,662,"B","Back",116,p);hint(root,900,662,"X","Refresh",155,p);hint(root,1055,662,"A","Select",146,p);
     }else{
@@ -692,7 +707,7 @@ int main(){using namespace nx;
     brls::Application::blockInputs(true); // Preserve the tested raw controller safety gates.
     uiRunning=true;
     PadState pad;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);
-    if(environmentValid){mkdir(ROOT,0700);diagnosticsDisplay=diagnosticsEnabled();waitingLock=!appLock.acquire(true);logstep(string("NXCloud standalone 0.19.0 Borealis split view start; NAND=")+nandName(activeNand));logstep(brls::Application::getFont(brls::FONT_REGULAR)>=0?"PASS Borealis system font loaded":"Borealis font unavailable");memoryReport("Manager startup");if(!waitingLock&&automaticLogin()){status=refreshCatalog()?"Library loaded.":"Cloud or comparison unavailable; X retry.";}else status="L to link Google.";busy.clear();}
+    if(environmentValid){mkdir(ROOT,0700);diagnosticsDisplay=diagnosticsEnabled();waitingLock=!appLock.acquire(true);logstep(string("NXCloud standalone 0.19.1 Borealis split view start; NAND=")+nandName(activeNand));logstep(brls::Application::getFont(brls::FONT_REGULAR)>=0?"PASS Borealis system font loaded":"Borealis font unavailable");memoryReport("Manager startup");if(!waitingLock&&automaticLogin()){status=refreshCatalog()?"Library loaded.":"Cloud or comparison unavailable; X retry.";}else status="L to link Google.";busy.clear();}
     else status="Unsupported firmware or Atmosphere; no save operations.";
     drawManager();uint64_t nowDraw=seconds();bool wasFocused=appletGetFocusState()==AppletFocusState_InFocus;
     while(uiRunning){
@@ -714,7 +729,7 @@ int main(){using namespace nx;
         if(k&HidNpadButton_StickR){
             bool was=diagnosticsEnabled();bool ok=toggleDiagnostics();diagnosticsDisplay=diagnosticsEnabled();
             status=ok?(was?"Diagnostics disabled; previous logs retained.":"Diagnostics enabled for manager and background worker."):"Could not change diagnostics setting.";
-            if(ok&&!was){logstep(string("Diagnostics explicitly enabled, NXCloud 0.19.0; NAND=")+nandName(activeNand));memoryReport("Manager");}
+            if(ok&&!was){logstep(string("Diagnostics explicitly enabled, NXCloud 0.19.1; NAND=")+nandName(activeNand));memoryReport("Manager");}
             drawManager();continue;
         }
         if(waitingLock){

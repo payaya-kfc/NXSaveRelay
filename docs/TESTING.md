@@ -42,3 +42,27 @@ restore or firmware newer than 23.0.1 has yet been physically tested.
 
 Atmosphère version/NAND detection follows its
 [1.12.3 Exosphere configuration interface](https://github.com/Atmosphere-NX/Atmosphere/blob/1.12.3/exosphere/program/source/smc/secmon_smc_info.cpp).
+
+## 0.19.1 — Full RAM title override
+
+0.19.0 was observed on a real emuMMC console with the Manager launched in
+full-RAM Application mode: graphics, automatic sign-in and catalog succeeded,
+but the three checksum jobs ended without reading local saves. The PM
+application PID was treated as a game by the original guard.
+
+0.19.1 allows the foreground Manager only when the PM application PID
+matches the Manager's own nonzero process ID, and its applet mode is
+Application. The worker still requires no active application before
+transferring. Known Manager override PIDs are suppressed in game-exit
+detection until the PID changes or exits. Real/unknown processes and failed
+PID lookups remain blocked; restore safeguards remain unchanged.
+
+All 21 synthetic suites pass, including self-PID, unrelated/game PID,
+failed PM/self lookup, and Manager-exit suppression cases. Both targets build:
+
+```text
+3ac6b5b1c1b153338f791c90965c5c9f907b65dab69adaf7c970e3ad55f30479  sd/switch/NXCloud/NXCloud.nro
+06cae300eb8eb263bc7ca8ce0c664e7138696bd318050c99675a112f146175e0  sd/atmosphere/contents/420000004E584357/exefs.nsp
+```
+
+Physical-console metadata comparison and worker runtime remain pending.

@@ -5,12 +5,28 @@ namespace nx {
 // application PID alive. Confirm two consecutive idle observations after
 // the same running application before attempting a read-only capture.
 struct GameProcess{uint64_t pid=0,title=0;};
-enum class ProcessState{Unknown,Idle,Running};
+enum class ProcessState{Unknown,Idle,Running,Manager};
+enum class ApplicationAccess{Blocked,Idle,Self};
+constexpr ApplicationAccess applicationAccess(bool noApplication,bool queryOk,uint64_t appPid,bool managerOverride,bool selfOk,uint64_t selfPid){
+    if(noApplication&&!queryOk)return ApplicationAccess::Idle;
+    if(queryOk&&appPid&&managerOverride&&selfOk&&selfPid==appPid)return ApplicationAccess::Self;
+    return ApplicationAccess::Blocked;
+}
+class ManagerPidFilter {
+    uint64_t ignored=0;
+public:
+    bool suppress(uint64_t pid,uint64_t lockOwner){
+        if(pid!=ignored)ignored=0;
+        if(pid&&lockOwner==pid)ignored=pid;
+        return pid&&pid==ignored;
+    }
+    void idle(){ignored=0;}
+};
 class CloseDetector{
     GameProcess last{};unsigned idle=0;
 public:
     GameProcess observe(ProcessState state,GameProcess p={}){
-        if(state==ProcessState::Unknown||(state==ProcessState::Running&&(!p.pid||!p.title))){last={};idle=0;return {};}
+        if((state==ProcessState::Unknown||state==ProcessState::Manager)||(state==ProcessState::Running&&(!p.pid||!p.title))){last={};idle=0;return {};}
         if(state==ProcessState::Running){last=p;idle=0;return {};}
         if(!last.pid)return {};
         if(++idle<2)return {};

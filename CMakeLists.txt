@@ -16,5 +16,5 @@ file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/vendor/borealis/resources/i18n" "${CMAKE_
 file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/vendor/borealis/resources/img/sys" DESTINATION "${ROMFS}/img")
 gen_dksh("${ROMFS}/shaders")
 add_custom_target(NXCloud.nro DEPENDS NXCloud
- COMMAND "$ENV{DEVKITPRO}/tools/bin/nacptool" --create "NXCloud" "NXCloud" "0.19.0" "${CMAKE_CURRENT_BINARY_DIR}/NXCloud.nacp"
+ COMMAND "$ENV{DEVKITPRO}/tools/bin/nacptool" --create "NXCloud" "NXCloud" "0.19.1" "${CMAKE_CURRENT_BINARY_DIR}/NXCloud.nacp"
  COMMAND "$ENV{DEVKITPRO}/tools/bin/elf2nro" "$<TARGET_FILE:NXCloud>" "${CMAKE_CURRENT_SOURCE_DIR}/sd/switch/NXCloud/NXCloud.nro" "--icon=${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg" "--nacp=${CMAKE_CURRENT_BINARY_DIR}/NXCloud.nacp" "--romfsdir=${ROMFS}")

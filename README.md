@@ -2,7 +2,7 @@
 
 **Cloud save backup and restore for Nintendo Switch homebrew.**
 
-NXCloud 0.19.0 is a standalone save manager for Atmosphère **sysMMC and emuMMC**,
+NXCloud 0.19.1 is a standalone save manager for Atmosphère **sysMMC and emuMMC**,
 with a Borealis/Deko3D interface and a lightweight background sysmodule.
 It stores portable save archives in your own Google Drive. No hosted
 NXCloud server, Nintendo Switch Online subscription or OpenPak account
@@ -12,7 +12,7 @@ is required. It does not patch the native Horizon Cloud Save interface.
 > Atmosphère **1.12.3 or newer**. Both Atmosphère sysMMC and emuMMC are
 > accepted; stock firmware is not supported. This is beta software.
 > Version 0.18.0 was tested on HOS 23.0.1 / Atmosphère 1.12.3 in emuMMC;
-> 0.19.0 broadens the version and NAND checks. Other combinations and
+> 0.19.x broadens the version and NAND checks. Other combinations and
 > sysMMC have not yet been tested on physical hardware. Back up important
 > saves independently. Running CFW on sysMMC may carry console/account
 > risks; NXCloud does not prevent Nintendo enforcement.
@@ -225,7 +225,7 @@ grant broader access as a workaround.
 1. Back up the SD and critical saves. Boot compatible Atmosphère in sysMMC or emuMMC (not stock firmware).
 2. Copy the generated `sd/` contents to the SD root, and install your own
    private OAuth JSON at the path above. No autostart flag is prepackaged.
-3. Close all games, enter Homebrew Menu through Album and launch NXCloud.
+3. Close all games, enter Homebrew Menu through Album or hold R while starting a title for full-RAM Application mode, and launch NXCloud.
    Select L (Google account), open the offered URL on your own phone or PC,
    enter the displayed code and approve the requested Drive scope.
 4. Wait for the first library scan. Select a game/profile and press A for
@@ -281,8 +281,7 @@ OAuth client JSON, session files, SD backups or raw save archives.
 
 ## Project status and credits
 
-0.19.0 is a beta compatibility update. Only the previous 0.18.0
-configuration has been tested on a physical console so far. Support for
+0.19.1 is a beta compatibility and full-RAM update. On emuMMC, 0.19.0 passed startup, sign-in and the library catalog; its full-RAM checksum guard needed a correction. 0.19.1 permits the foreground Manager’s own verified application PID and continues to block unrelated running applications and failed PM queries. The worker suppresses known Manager PID exits. The 0.19.1 console comparison is pending. Support for
 other cloud providers is a possible future direction, not an implemented
 feature.
 

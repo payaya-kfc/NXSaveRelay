@@ -113,6 +113,11 @@ inline bool clearAccountQueues(){
     return R_SUCCEEDED(fsdevCommitDevice("sdmc"));
 }
 inline bool workerRunning(){u64 p=0;auto rc=pmdmntInitialize();if(R_FAILED(rc))return false;rc=pmdmntGetProcessId(&p,workerTitle);pmdmntExit();return R_SUCCEEDED(rc)&&p!=0;}
+inline uint64_t readLockOwner(const string&path){
+    FILE*f=fopen(path.c_str(),"rb");if(!f)return 0;
+    unsigned long long pid=0;int n=fscanf(f,"%llu",&pid);fclose(f);
+    return n==1?uint64_t(pid):0;
+}
 // Exclusive lock across app and worker; never remove a lock held by a live/unknown process.
 // Stale recovery is only undertaken by the foreground, while the worker always fails closed.
 class OperationLock {
@@ -125,7 +130,7 @@ public:
         u64 pid=0;if(R_FAILED(svcGetProcessId(&pid,CUR_PROCESS_HANDLE))||!pid)return false;
         if(mkdir(folder.c_str(),0700)){
             if(!recover)return false;
-            FILE*f=fopen(owner.c_str(),"rb");if(!f)return false;unsigned long long old=0;int n=fscanf(f,"%llu",&old);fclose(f);if(n!=1||!old||old==pid)return false;
+            uint64_t old=readLockOwner(owner);if(!old||old==pid)return false;
             u64 program=0;auto rc=pminfoInitialize();if(R_FAILED(rc))return false;rc=pminfoGetProgramId(&program,old);pminfoExit();
             if(rc!=MAKERESULT(15,1)||remove(owner.c_str())||rmdir(folder.c_str())||mkdir(folder.c_str(),0700))return false;
         }
