@@ -1,0 +1,3 @@
+[submodule "vendor/borealis"]
+	path = vendor/borealis
+	url = https://github.com/XITRIX/borealis.git

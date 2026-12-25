@@ -1,0 +1,107 @@
+{
+  "name": "NXCloudWorker",
+  "main_thread_stack_size": "0x00040000",
+  "main_thread_priority": 48,
+  "default_cpu_id": 3,
+  "process_category": "0x0",
+  "is_retail": true,
+  "pool_partition": 2,
+  "is_64_bit": true,
+  "address_space_type": 1,
+  "filesystem_access": {
+    "permissions": "0x0000000000200020"
+  },
+  "service_access": [
+    "fsp-srv",
+    "set:sys",
+    "spl:",
+    "pm:dmnt",
+    "pm:info",
+    "sfdnsres",
+    "time:u",
+    "csrng",
+    "bsd:s",
+    "ssl:s"
+  ],
+  "service_host": [],
+  "kernel_capabilities": [
+    {
+      "type": "kernel_flags",
+      "value": {
+        "highest_thread_priority": 63,
+        "lowest_thread_priority": 24,
+        "lowest_cpu_id": 3,
+        "highest_cpu_id": 3
+      }
+    },
+    {
+      "type": "syscalls",
+      "value": {
+        "svcSetMemoryPermission": "0x02",
+        "svcSetMemoryAttribute": "0x03",
+        "svcUnmapMemory": "0x05",
+        "svcQueryMemory": "0x06",
+        "svcExitProcess": "0x07",
+        "svcSleepThread": "0x0b",
+        "svcArbitrateLock": "0x1a",
+        "svcArbitrateUnlock": "0x1b",
+        "svcWaitProcessWideKeyAtomic": "0x1c",
+        "svcSignalProcessWideKey": "0x1d",
+        "svcConnectToNamedPort": "0x1f",
+        "svcSendSyncRequest": "0x21",
+        "svcCloseHandle": "0x16",
+        "svcWaitSynchronization": "0x18",
+        "svcBreak": "0x26",
+        "svcReturnFromException": "0x28",
+        "svcGetInfo": "0x29",
+        "svcMapMemory": "0x04",
+        "svcCreateThread": "0x08",
+        "svcStartThread": "0x09",
+        "svcExitThread": "0x0a",
+        "svcGetThreadPriority": "0x0c",
+        "svcSetThreadPriority": "0x0d",
+        "svcGetThreadCoreMask": "0x0e",
+        "svcGetCurrentProcessorNumber": "0x10",
+        "svcSignalEvent": "0x11",
+        "svcClearEvent": "0x12",
+        "svcMapSharedMemory": "0x13",
+        "svcUnmapSharedMemory": "0x14",
+        "svcCreateTransferMemory": "0x15",
+        "svcResetSignal": "0x17",
+        "svcCancelSynchronization": "0x19",
+        "svcGetSystemTick": "0x1e",
+        "svcGetProcessId": "0x24",
+        "svcGetThreadId": "0x25",
+        "svcWaitForAddress": "0x34",
+        "svcSignalToAddress": "0x35",
+        "svcSetHeapSize": "0x01"
+      }
+    },
+    {
+      "type": "min_kernel_version",
+      "value": "0x0030"
+    },
+    {
+      "type": "handle_table_size",
+      "value": 128
+    },
+    {
+      "type": "debug_flags",
+      "value": {
+        "allow_debug": false,
+        "force_debug": false,
+        "force_debug_prod": false
+      }
+    }
+  ],
+  "program_id": "0x420000004E584357",
+  "program_id_range_min": "0x420000004E584357",
+  "program_id_range_max": "0x420000004E584357",
+  "version": "0x0",
+  "system_resource_size": "0x0",
+  "signature_key_generation": 0,
+  "optimize_memory_allocation": false,
+  "disable_device_address_space_merge": false,
+  "enable_alias_region_extra_size": false,
+  "prevent_code_reads": false
+}

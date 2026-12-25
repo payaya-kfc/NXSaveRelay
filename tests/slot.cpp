@@ -1,0 +1,4 @@
+#include "single_slot.hpp"
+#include <cassert>
+#include <iostream>
+int main(){using namespace nx;GameKey key{1,string(32,'A')};CloudVersions v;v.valid=true;v.key=key;v.items={{"NEW",hex64(2),"2026-12-24T11:00:00Z","real-save-v2",100},{"OLD",hex64(1),"2026-12-24T10:00:00Z","real-save-v1",100}};assert(currentSlot(v,key)&&currentSlot(v,key)->id=="NEW");assert(!currentSlot(v,{2,key.profile}));v.valid=false;assert(!currentSlot(v,key));v.valid=true;std::vector<ArchivePart>a{{{"file",false,3},100,string(32,'h')}},b=a;b[0].dataOffset=200;assert(equalSlotContent(a,b));b[0].hash[0]='x';assert(!equalSlotContent(a,b));b=a;b[0].entry.size=4;assert(!equalSlotContent(a,b));b=a;b[0].entry.path="other";assert(!equalSlotContent(a,b));std::cout<<"PASS single visible latest slot, wrong identity unavailable, content dedup independent of marker/offset, changed bytes/size/path detected\n";}
