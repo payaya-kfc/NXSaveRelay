@@ -65,4 +65,10 @@ failed PM/self lookup, and Manager-exit suppression cases. Both targets build:
 06cae300eb8eb263bc7ca8ce0c664e7138696bd318050c99675a112f146175e0  sd/atmosphere/contents/420000004E584357/exefs.nsp
 ```
 
-Physical-console metadata comparison and worker runtime remain pending.
+Physical-console validation on HOS 23.0.1 / Atmosphère 1.12.3 emuMMC passed:
+Manager Full RAM startup, remembered Google login, four local account saves,
+three successful metadata-only SHA-256 comparisons (zero archive media
+bytes downloaded) and worker autostart. No unwanted pending job, event,
+or operation lock was observed after app exit. Manager measured heap
+30.81 MiB; worker idle process memory 7.11 MiB. This was a read-only
+comparison, not a new upload, restore, sysMMC or alternate-firmware test.

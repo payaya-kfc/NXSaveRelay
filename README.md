@@ -12,7 +12,7 @@ is required. It does not patch the native Horizon Cloud Save interface.
 > Atmosphère **1.12.3 or newer**. Both Atmosphère sysMMC and emuMMC are
 > accepted; stock firmware is not supported. This is beta software.
 > Version 0.18.0 was tested on HOS 23.0.1 / Atmosphère 1.12.3 in emuMMC;
-> 0.19.x broadens the version and NAND checks. Other combinations and
+> 0.19.1 also passed the Full RAM metadata comparison on that emuMMC configuration. The 0.19.x branch broadens the version and NAND checks. Other combinations and
 > sysMMC have not yet been tested on physical hardware. Back up important
 > saves independently. Running CFW on sysMMC may carry console/account
 > risks; NXCloud does not prevent Nintendo enforcement.
@@ -281,7 +281,7 @@ OAuth client JSON, session files, SD backups or raw save archives.
 
 ## Project status and credits
 
-0.19.1 is a beta compatibility and full-RAM update. On emuMMC, 0.19.0 passed startup, sign-in and the library catalog; its full-RAM checksum guard needed a correction. 0.19.1 permits the foreground Manager’s own verified application PID and continues to block unrelated running applications and failed PM queries. The worker suppresses known Manager PID exits. The 0.19.1 console comparison is pending. Support for
+0.19.1 is a beta compatibility and full-RAM update. On emuMMC, 0.19.0 passed startup, sign-in and the library catalog; its full-RAM checksum guard needed a correction. 0.19.1 permits the foreground Manager’s own verified application PID and continues to block unrelated running applications and failed PM queries. The worker suppresses known Manager PID exits. The 0.19.1 Full RAM console comparison passed: all three cloud-backed local saves synchronized without downloading archives, and the background worker started without creating spurious queued jobs. Support for
 other cloud providers is a possible future direction, not an implemented
 feature.
 
